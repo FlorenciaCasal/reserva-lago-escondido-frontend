@@ -13,10 +13,18 @@ export default function AdminSidebarClient({
     children: React.ReactNode;
 }) {
     const [open, setOpen] = React.useState(false);
+    const [hasScrolled, setHasScrolled] = React.useState(false);
     const pathname = usePathname();
 
     React.useEffect(() => {
         setOpen(false);
+    }, [pathname]);
+
+    React.useEffect(() => {
+        const updateScrollState = () => setHasScrolled(window.scrollY > 0);
+        updateScrollState();
+        window.addEventListener("scroll", updateScrollState, { passive: true });
+        return () => window.removeEventListener("scroll", updateScrollState);
     }, [pathname]);
 
     React.useEffect(() => {
@@ -36,10 +44,10 @@ export default function AdminSidebarClient({
 
     return (
         <>
-            <div className="min-h-screen w-full overflow-x-hidden bg-gray-800 text-neutral-100">
+            <div className="min-h-screen w-full overflow-x-clip bg-gray-800 text-neutral-100">
                 {/* Topbar solo mobile: título + hamburguesa */}
                 {/* <div className="xl:hidden sticky top-0 z-30 bg-gray-900/80 backdrop-blur border-b border-neutral-800"> */}
-                <div className="sm:hidden sticky top-0 z-30 bg-gray-900/80 backdrop-blur border-b border-neutral-800">
+                <div className="lg:hidden sticky z-40 bg-gray-900/80 backdrop-blur border-b border-neutral-800" style={{ top: hasScrolled ? "var(--public-navbar-height, 0px)" : "0px" }}>
                     <div className="mx-auto max-w-screen-2xl px-4 h-12 flex items-center justify-between">
                         {/* Título: lo sobreescribe cada página si quiere (ver ReservasPage) */}
                         <h1 className="text-base font-medium">Secciones</h1>
@@ -60,7 +68,7 @@ export default function AdminSidebarClient({
                 {/* grid principal */}
                 <div className="mx-auto max-w-screen-2xl grid grid-cols-12 gap-6">
                     {/* <div className="hidden xl:flex bg-gray-900 items-center mx-auto px-8 justify-between w-[100vw]"> */}
-                   <div className="hidden sm:flex col-span-12 bg-gray-900 items-center px-8 w-full">
+                   <div className="hidden lg:flex lg:sticky col-span-12 z-40 bg-gray-900 items-center px-8 w-full" style={{ top: hasScrolled ? "var(--public-navbar-height, 0px)" : "0px" }}>
 
                         <h1 className="text-base font-medium">Secciones</h1>
                         <div className="h-12 flex items-center gap-x-6  ml-auto">
@@ -118,12 +126,12 @@ export default function AdminSidebarClient({
                 {/* Overlay con fade */}
                 <div
                     onClick={() => setOpen(false)}
-                    className={`fixed inset-0 z-40 bg-black/50 sm:hidden transition-opacity duration-300 ${open ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"}`}
+                    className={`fixed inset-0 z-40 bg-black/50 lg:hidden transition-opacity duration-300 ${open ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"}`}
                 />
 
                 {/* Panel lateral con slide-in / slide-out */}
                 <div
-                    className={`fixed z-50 inset-y-0 left-0 w-72 max-w-[80vw] bg-neutral-950/90 border-r border-neutral-800 p-4 shadow-2xl sm:hidden transform transition-transform duration-300 ease-out ${open ? "translate-x-0" : "-translate-x-full"}`}
+                    className={`fixed z-50 inset-y-0 left-0 w-72 max-w-[80vw] bg-neutral-950/90 border-r border-neutral-800 p-4 shadow-2xl lg:hidden transform transition-transform duration-300 ease-out ${open ? "translate-x-0" : "-translate-x-full"}`}
                 >
                     <div className="flex items-center justify-between mb-3">
                         <p className="text-xs uppercase tracking-wide text-neutral-400">

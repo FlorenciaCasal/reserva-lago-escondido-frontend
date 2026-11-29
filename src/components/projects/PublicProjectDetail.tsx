@@ -158,12 +158,14 @@ export default function PublicProjectDetail({
                   </a>
                 )
               ) : project.imageUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={project.imageUrl}
-                  alt={projectTitle}
-                  className="aspect-[16/10] w-full object-cover"
-                />
+                <div className="flex max-h-[70vh] justify-center overflow-hidden bg-neutral-100">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={project.imageUrl}
+                    alt={projectTitle}
+                    className="block h-auto max-h-[70vh] max-w-full object-contain"
+                  />
+                </div>
               ) : (
                 <div className="flex aspect-[16/10] w-full items-center justify-center bg-neutral-100 px-8 text-center text-sm font-medium uppercase tracking-wide text-neutral-400">
                   Sin imagen principal

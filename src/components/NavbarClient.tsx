@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import LogoutButton from "./LogoutButton";
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import type { Project } from "@/types/project";
 
@@ -19,6 +19,7 @@ export default function NavbarClient({ isLogged, isAdmin, isAdminLimit }: { isLo
   // 👇 rutas donde NO queremos mostrar el navbar
   const HIDE_ON: string[] = ["/politicas-de-visita"];
   const [projectsOpen, setProjectsOpen] = useState(false);
+  const navRef = useRef<HTMLElement | null>(null);
   const [publicProjects, setPublicProjects] = useState<Project[]>([]);
 
   const [open, setOpen] = useState(false); // ← menú mobile
@@ -27,6 +28,25 @@ export default function NavbarClient({ isLogged, isAdmin, isAdminLimit }: { isLo
   useEffect(() => {
     setOpen(false);
     setProjectsOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+
+    const updateHeight = () => {
+      document.documentElement.style.setProperty(
+        "--public-navbar-height",
+        `${nav.getBoundingClientRect().height}px`,
+      );
+    };
+
+    updateHeight();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(nav);
+
+    return () => observer.disconnect();
   }, [pathname]);
 
   async function loadPublicProjects() {
@@ -63,6 +83,7 @@ export default function NavbarClient({ isLogged, isAdmin, isAdminLimit }: { isLo
   return (
     <>
       <nav
+        ref={navRef}
         className={`
         w-full sticky top-0 z-50 transition-colors duration-300 
        bg-background text-primary border-b border-white

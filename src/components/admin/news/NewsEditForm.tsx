@@ -401,8 +401,10 @@ export default function NewsEditForm({ newsId, isAdmin = false }: Props) {
               </label>
 
               {imageUrl && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={imageUrl} alt={form.title} className="aspect-video w-full rounded-lg border border-neutral-800 object-cover" />
+                <div className="flex h-40 justify-center overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={imageUrl} alt={form.title} className="block h-auto max-h-full max-w-full w-auto object-contain" />
+                </div>
               )}
 
               <label className="block space-y-1">
