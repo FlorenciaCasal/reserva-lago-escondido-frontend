@@ -17,6 +17,7 @@ function dateBadge(value?: string | null) {
 
 function paragraphs(content: string) {
   return content
+    .replace(/\r\n?/g, "\n")
     .split(/\n{2,}/)
     .map((part) => part.trim())
     .filter(Boolean);
@@ -95,9 +96,9 @@ export default function PublicNewsDetail({ news }: { news: News }) {
           </header>
 
           {news.imageUrl && (
-            <div className="mt-9 overflow-hidden rounded-lg bg-neutral-200 shadow-[0_18px_44px_-34px_rgba(15,23,42,0.45)]">
+            <div className="mt-9 flex max-h-[70vh] justify-center overflow-hidden rounded-lg bg-neutral-200 shadow-[0_18px_44px_-34px_rgba(15,23,42,0.45)]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={news.imageUrl} alt={news.title} className="aspect-[16/9] w-full object-cover sm:aspect-[16/7]" />
+              <img src={news.imageUrl} alt={news.title} className="block h-auto max-h-[70vh] max-w-full object-contain" />
             </div>
           )}
         </RevealOnView>
@@ -106,7 +107,7 @@ export default function PublicNewsDetail({ news }: { news: News }) {
         <section>
           <div className="space-y-6 text-sm leading-7 text-neutral-800 md:text-base md:leading-8 lg:text-[19px] lg:leading-9">
             {paragraphs(news.content).map((paragraph) => (
-              <p key={paragraph}>
+              <p key={paragraph} className="whitespace-pre-wrap">
                 {paragraph}
               </p>
             ))}

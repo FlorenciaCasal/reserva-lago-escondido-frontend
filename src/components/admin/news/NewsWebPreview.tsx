@@ -23,7 +23,7 @@ export default function NewsWebPreview({
 }: Props) {
   const displayTitle = title.trim() || "Titulo de la novedad";
   const displaySummary = summary.trim() || "Resumen breve de la novedad para listados y tarjetas.";
-  const displayContent = content.trim() || "El contenido editable aparecera aca para revisar la publicacion antes de guardarla.";
+  const displayContent = (content.trim() || "El contenido editable aparecera aca para revisar la publicacion antes de guardarla.").replace(/\r\n?/g, "\n");
   const gallery = images.filter((image) => image.imageUrl);
 
   return (
@@ -32,12 +32,10 @@ export default function NewsWebPreview({
         Preview web
       </p>
       {imageUrl && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={imageUrl}
-          alt={displayTitle}
-          className="mb-5 h-32 w-full rounded-lg border border-neutral-800 object-cover sm:h-40"
-        />
+        <div className="mb-5 flex h-32 justify-center overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950 sm:h-40">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={imageUrl} alt={displayTitle} className="block h-auto max-h-full max-w-full w-auto object-contain" />
+        </div>
       )}
       <h3 className="text-xl font-semibold leading-tight text-white">{displayTitle}</h3>
       <p className="mt-3 text-sm leading-6 text-neutral-300">{displaySummary}</p>

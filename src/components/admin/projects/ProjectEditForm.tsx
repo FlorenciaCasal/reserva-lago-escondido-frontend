@@ -446,12 +446,14 @@ export default function ProjectEditForm({ projectId }: { projectId: string }) {
                       <figcaption className="border-b border-neutral-800 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">
                         Vista previa actual
                       </figcaption>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={imageUrl}
-                        alt={form.title || "Imagen principal del proyecto"}
-                        className="aspect-video w-full object-cover"
-                      />
+                      <div className="flex h-40 justify-center overflow-hidden bg-neutral-950 sm:h-48">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={imageUrl}
+                          alt={form.title || "Imagen principal del proyecto"}
+                          className="block h-auto max-h-full max-w-full w-auto object-contain"
+                        />
+                      </div>
                     </figure>
                   )}
                 </>

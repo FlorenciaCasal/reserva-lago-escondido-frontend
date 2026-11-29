@@ -61,13 +61,13 @@ export default function PublicNewsListing({ news }: { news: News[] }) {
                 <RevealOnView key={item.id} className="h-full" delay={Math.min(index, 3) * 90}>
                 <article className="h-full overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-[0_10px_28px_-26px_rgba(15,23,42,0.4)] transition-[transform,box-shadow] duration-300 ease-out [@media(hover:hover)]:hover:-translate-y-1 [@media(hover:hover)]:hover:shadow-[0_18px_35px_-28px_rgba(15,23,42,0.45)]">
                   <Link href={`/novedades/${item.slug}`} className="group grid h-full md:grid-cols-[320px_minmax(0,1fr)] lg:grid-cols-[360px_minmax(0,1fr)]">
-                    <div className="relative aspect-video overflow-hidden bg-neutral-200 md:aspect-auto md:h-56">
+                    <div className="relative flex aspect-video justify-center overflow-hidden bg-neutral-200 md:aspect-auto md:h-56">
                       {item.imageUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={item.imageUrl}
                           alt={item.title}
-                          className="h-full w-full object-cover transition duration-300 [@media(hover:hover)]:group-hover:scale-[1.03]"
+                          className="h-full w-full object-contain transition duration-300"
                         />
                       ) : (
                         <div className="flex h-full w-full items-center justify-center bg-neutral-200 px-6 text-center text-xs font-semibold uppercase tracking-wide text-neutral-500">

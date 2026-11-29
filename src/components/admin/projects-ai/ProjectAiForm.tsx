@@ -673,12 +673,14 @@ export default function ProjectAiForm({ isAdmin }: Props) {
                 </label>
                 {inputImageUrl && (
                   <figure className="w-40 overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900/70 sm:w-44">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={inputImageUrl}
-                      alt="Imagen principal del proyecto"
-                      className="aspect-video w-full object-cover"
-                    />
+                    <div className="flex h-24 justify-center overflow-hidden bg-neutral-950 sm:h-28">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={inputImageUrl}
+                        alt="Imagen principal del proyecto"
+                        className="block h-auto max-h-full max-w-full w-auto object-contain"
+                      />
+                    </div>
                   </figure>
                 )}
               </>
@@ -1140,12 +1142,14 @@ export default function ProjectAiForm({ isAdmin }: Props) {
               Preview sitio web
             </p>
             {draftImageUrl && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={draftImageUrl}
-                alt={activeDraft.title || "Imagen del proyecto"}
-                className="mb-5 aspect-video w-full rounded-lg border border-neutral-800 object-cover"
-              />
+              <div className="mb-5 flex h-48 justify-center overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={draftImageUrl}
+                  alt={activeDraft.title || "Imagen del proyecto"}
+                  className="block h-auto max-h-full max-w-full w-auto object-contain"
+                />
+              </div>
             )}
             <h3 className="text-xl font-semibold leading-tight text-white">
               {activeDraft.title || "Titulo del proyecto"}
