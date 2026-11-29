@@ -43,6 +43,7 @@ export default function HomeContentForm() {
   const [uploading, setUploading] = React.useState<ImageField | null>(null);
   const [message, setMessage] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [imageErrors, setImageErrors] = React.useState<Partial<Record<ImageField, string>>>({});
 
   React.useEffect(() => {
     getAdminHomeContent()
@@ -95,9 +96,29 @@ export default function HomeContentForm() {
   async function handleImageUpload(field: ImageField, file?: File) {
     if (!file) return;
 
-    setUploading(field);
     setError(null);
     setMessage(null);
+
+    setImageErrors((current) => {
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
+
+    if (field === "heroImageUrl" || field === "visitsImageUrl") {
+      try {
+        const { width, height } = await getImageDimensions(file);
+        if (width <= height) {
+          setImageErrors((current) => ({ ...current, [field]: "La imagen debe ser horizontal." }));
+          return;
+        }
+      } catch {
+        setImageErrors((current) => ({ ...current, [field]: "No se pudo validar la orientación de la imagen." }));
+        return;
+      }
+    }
+
+    setUploading(field);
 
     try {
       const asset = await uploadHomeImage(file);
@@ -191,8 +212,12 @@ export default function HomeContentForm() {
           label="Imagen"
           imageUrl={form.heroImageUrl}
           uploading={uploading === "heroImageUrl"}
+          error={imageErrors.heroImageUrl}
           onChange={(file) => void handleImageUpload("heroImageUrl", file)}
         />
+        <p className="text-xs leading-5 text-neutral-400">
+          Seleccioná una imagen horizontal, preferentemente panorámica. El encuadre puede variar según el tamaño de la pantalla.
+        </p>
       </section>
 
       <section className="space-y-5 rounded-xl border border-neutral-800 bg-neutral-950 p-4 sm:p-6">
@@ -230,8 +255,12 @@ export default function HomeContentForm() {
           label="Imagen"
           imageUrl={form.visitsImageUrl}
           uploading={uploading === "visitsImageUrl"}
+          error={imageErrors.visitsImageUrl}
           onChange={(file) => void handleImageUpload("visitsImageUrl", file)}
         />
+        <p className="text-xs leading-5 text-neutral-400">
+          Seleccioná una imagen horizontal, preferentemente panorámica. El encuadre puede variar según el tamaño de la pantalla.
+        </p>
       </section>
 
       <div className="flex justify-end">
@@ -245,6 +274,21 @@ export default function HomeContentForm() {
       </div>
     </form>
   );
+}
+
+async function getImageDimensions(file: File): Promise<{ width: number; height: number }> {
+  const objectUrl = URL.createObjectURL(file);
+
+  try {
+    return await new Promise((resolve, reject) => {
+      const image = new window.Image();
+      image.onload = () => resolve({ width: image.naturalWidth, height: image.naturalHeight });
+      image.onerror = () => reject(new Error("No se pudo leer la imagen."));
+      image.src = objectUrl;
+    });
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 function TextInput({
@@ -312,11 +356,13 @@ function ImageInput({
   label,
   imageUrl,
   uploading,
+  error,
   onChange,
 }: {
   label: string;
   imageUrl: string;
   uploading: boolean;
+  error?: string;
   onChange: (file?: File) => void;
 }) {
   const id = React.useId();
@@ -339,10 +385,16 @@ function ImageInput({
             type="file"
             accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
             disabled={uploading}
-            onChange={(event) => onChange(event.target.files?.[0])}
-            className="block w-full text-sm text-neutral-300 file:mr-4 file:rounded-lg file:border-0 file:bg-neutral-800 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-neutral-100 hover:file:bg-neutral-700 disabled:opacity-50"
+            aria-invalid={Boolean(error)}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.currentTarget.value = "";
+              onChange(file);
+            }}
+            className={`block w-full text-sm text-neutral-300 file:mr-4 file:rounded-lg file:border-0 file:bg-neutral-800 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-neutral-100 hover:file:bg-neutral-700 disabled:opacity-50 ${error ? "file:bg-red-950 file:text-red-200" : ""}`}
           />
           {uploading && <p className="mt-2 text-xs text-neutral-400">Cargando imagen...</p>}
+          {error && <p className="mt-2 text-xs text-red-300">{error}</p>}
         </div>
       </div>
     </div>
