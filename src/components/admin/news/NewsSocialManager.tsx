@@ -7,8 +7,14 @@ import {
   listNewsSocialContents,
   saveNewsSocialContent,
 } from "@/services/news";
+import { generateProposalSocialContent, saveProposalSocialContent } from "@/services/editorialProposals";
 import { useEditorialVersion } from "@/components/admin/EditorialVersionContext";
+import { EditorialProposalAccess } from "@/components/admin/EditorialManagersContext";
+import { useProposalPendingChanges } from "@/components/admin/ProposalPendingChanges";
+import { useConfirmDialog } from "@/components/admin/ConfirmDialog";
+import { useToast } from "@/components/ui/Toast";
 import { editorialErrorMessage } from "@/lib/editorial-http";
+import { requireEditorialVersion } from "@/lib/editorial-http";
 import type { News, NewsSocialContent, NewsSocialContentInput, SocialPlatform } from "@/types/news";
 
 const inputClass =
@@ -33,10 +39,23 @@ const emptyContent: Record<SocialPlatform, NewsSocialContentInput> = {
 
 type Props = {
   news: News;
+  proposalId?: string;
+  readOnly?: boolean;
 };
 
 function platformLabel(platform: SocialPlatform) {
   return platform === "INSTAGRAM" ? "Instagram" : "Facebook";
+}
+
+export function SocialPlatformTabs({ activePlatform, onSelect }: { activePlatform: SocialPlatform; onSelect: (platform: SocialPlatform) => void }) {
+  return <div className="inline-flex rounded-lg border border-neutral-800 bg-neutral-900 p-1">
+    {(["INSTAGRAM", "FACEBOOK"] as SocialPlatform[]).map((platform) => (
+      <button key={platform} type="button" onClick={() => onSelect(platform)}
+        className={`rounded-md px-4 py-2 text-sm font-semibold transition ${activePlatform === platform ? "bg-primary text-white" : "text-neutral-300 hover:bg-neutral-800"}`}>
+        {platformLabel(platform)}
+      </button>
+    ))}
+  </div>;
 }
 
 function getCopyText(platform: SocialPlatform, content: NewsSocialContentInput) {
@@ -55,10 +74,17 @@ function hasSocialContent(platform: SocialPlatform, content: NewsSocialContentIn
   return fields.some((field) => Boolean(field?.trim()));
 }
 
-export default function NewsSocialManager({ news }: Props) {
-  const { coordinator } = useEditorialVersion();
+export default function NewsSocialManager({ news, proposalId, readOnly = false }: Props) {
+  const { coordinator, blocked, busy: versionBusy } = useEditorialVersion();
+  const proposalAccess = React.useContext(EditorialProposalAccess);
+  if (coordinator.identity.contentType !== "NEWS" || coordinator.identity.contentId !== news.id ||
+      (proposalId ? coordinator.identity.mode !== "proposal" || coordinator.identity.proposalId !== proposalId || !proposalAccess
+        : coordinator.identity.mode === "proposal")) throw new Error("El gestor social pertenece a otro contenido editorial.");
+  const toast = useToast();
+  const { confirm, dialog } = useConfirmDialog();
   const [activePlatform, setActivePlatform] = React.useState<SocialPlatform>("INSTAGRAM");
   const [contents, setContents] = React.useState<Record<SocialPlatform, NewsSocialContentInput>>(emptyContent);
+  const [savedContents, setSavedContents] = React.useState<Record<SocialPlatform, NewsSocialContentInput>>(emptyContent);
   const [resultVisible, setResultVisible] = React.useState<Record<SocialPlatform, boolean>>({
     INSTAGRAM: false,
     FACEBOOK: false,
@@ -72,18 +98,14 @@ export default function NewsSocialManager({ news }: Props) {
   const [saving, setSaving] = React.useState<SocialPlatform | null>(null);
   const [copied, setCopied] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
-  const [success, setSuccess] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    if (!success) return;
-
-    const timeout = window.setTimeout(() => setSuccess(null), 3500);
-    return () => window.clearTimeout(timeout);
-  }, [success]);
 
   React.useEffect(() => {
     setLoading(true);
-    listNewsSocialContents(news.id)
+    const currentProposal = proposalId ? proposalAccess?.get() : undefined;
+    const source = proposalId
+      ? Promise.resolve(currentProposal?.contentType === "NEWS" ? currentProposal.snapshot.social : [])
+      : listNewsSocialContents(news.id);
+    source
       .then((items) => {
         const next = { ...emptyContent };
         const visible = {
@@ -91,7 +113,7 @@ export default function NewsSocialManager({ news }: Props) {
           FACEBOOK: false,
         };
 
-        items.forEach((item: NewsSocialContent) => {
+        items.forEach((item: NewsSocialContentInput & { platform: SocialPlatform }) => {
           const itemContent = {
             caption: item.caption ?? "",
             body: item.body ?? "",
@@ -104,16 +126,19 @@ export default function NewsSocialManager({ news }: Props) {
           visible[item.platform] = hasSocialContent(item.platform, itemContent);
         });
         setContents(next);
+        setSavedContents(next);
         setResultVisible(visible);
       })
       .catch(() => setError("No se pudieron cargar los borradores sociales."))
       .finally(() => setLoading(false));
-  }, [news.id]);
+  }, [news.id, proposalId, proposalAccess]);
 
   const content = contents[activePlatform];
-  const busy = loading || Boolean(generating) || Boolean(saving);
+  const busy = loading || versionBusy || Boolean(generating) || Boolean(saving);
   const showResult = resultVisible[activePlatform];
-  const canSave = showResult && hasSocialContent(activePlatform, content);
+  const dirty = (platform: SocialPlatform) => JSON.stringify(contents[platform]) !== JSON.stringify(savedContents[platform]);
+  useProposalPendingChanges(Boolean(proposalId && !readOnly && (["INSTAGRAM", "FACEBOOK"] as SocialPlatform[]).some(dirty)));
+  const canSave = !readOnly && !blocked && showResult && hasSocialContent(activePlatform, content) && (!proposalId || dirty(activePlatform));
 
   function setField<K extends keyof NewsSocialContentInput>(key: K, value: NewsSocialContentInput[K]) {
     setContents((current) => ({
@@ -126,14 +151,15 @@ export default function NewsSocialManager({ news }: Props) {
   }
 
   async function onGenerate(platform: SocialPlatform) {
+    if (busy || readOnly || blocked) return;
+    if (dirty(platform) && !await confirm({ title: `Regenerar ${platformLabel(platform)}`, description: "Se reemplazarán los cambios sin guardar de esta plataforma. ¿Querés continuar?", confirmLabel: "Regenerar", destructive: true })) return;
     setGenerating(platform);
     setError(null);
-    setSuccess(null);
 
     try {
-      const generated = await coordinator.run((context) => generateNewsSocialContent(news.id, platform, {
-        instructions: instructions[platform],
-      }, context));
+      const generated = proposalId
+        ? await coordinator.prepare(() => generateProposalSocialContent(proposalId, platform, { instructions: instructions[platform] }, requireEditorialVersion(coordinator.getSnapshot().version), { identity: coordinator.identity }))
+        : await coordinator.run((context) => generateNewsSocialContent(news.id, platform, { instructions: instructions[platform] }, context));
       setContents((current) => ({
         ...current,
         [platform]: {
@@ -145,7 +171,7 @@ export default function NewsSocialManager({ news }: Props) {
         },
       }));
       setResultVisible((current) => ({ ...current, [platform]: true }));
-      setSuccess(`${platformLabel(platform)} generado. Revisalo y guardalo para persistirlo.`);
+      toast(`${platformLabel(platform)} generado. Revisalo y guardalo para persistirlo.`, undefined, "success");
     } catch (err) {
       setError(editorialErrorMessage(err, `No se pudo generar ${platformLabel(platform)}.`));
     } finally {
@@ -154,23 +180,31 @@ export default function NewsSocialManager({ news }: Props) {
   }
 
   async function onSave(platform: SocialPlatform) {
+    if (busy || (proposalId && !dirty(platform)) || readOnly || blocked) return;
     setSaving(platform);
     setError(null);
-    setSuccess(null);
 
     try {
-      const saved = await coordinator.run((context) => saveNewsSocialContent(news.id, platform, contents[platform], context));
+      const saved = proposalId
+        ? await coordinator.run((context) => saveProposalSocialContent(proposalId, platform, contents[platform], context.expectedVersion, context))
+        : await coordinator.run((context) => saveNewsSocialContent(news.id, platform, contents[platform], context));
+      if (proposalId && proposalAccess) proposalAccess.confirmed(saved as import("@/types/editorial").EditorialProposal);
+      const confirmed = proposalId
+        ? (saved as import("@/types/editorial").EditorialProposal).snapshot.contentType === "NEWS"
+          ? (saved as import("@/types/editorial").EditorialProposal & { snapshot: import("@/types/editorial").NewsEditorialSnapshot }).snapshot.social.find((item) => item.platform === platform)
+          : undefined
+        : saved as NewsSocialContent;
+      if (!confirmed) throw new Error("La respuesta no confirmó el texto social guardado.");
+      const confirmedContent = {
+        caption: confirmed.caption ?? "", body: confirmed.body ?? "", hashtags: confirmed.hashtags ?? "",
+        callToAction: confirmed.callToAction ?? "", altText: confirmed.altText ?? "",
+      };
       setContents((current) => ({
         ...current,
-        [platform]: {
-          caption: saved.caption ?? "",
-          body: saved.body ?? "",
-          hashtags: saved.hashtags ?? "",
-          callToAction: saved.callToAction ?? "",
-          altText: saved.altText ?? "",
-        },
+        [platform]: confirmedContent,
       }));
-      setSuccess(`${platformLabel(platform)} guardado correctamente.`);
+      setSavedContents((current) => ({ ...current, [platform]: confirmedContent }));
+      toast(`${platformLabel(platform)} guardado correctamente.`, undefined, "success");
     } catch (err) {
       setError(editorialErrorMessage(err, `No se pudo guardar ${platformLabel(platform)}.`));
     } finally {
@@ -196,25 +230,11 @@ export default function NewsSocialManager({ news }: Props) {
       </div>
 
       <div className="border-b border-neutral-800 p-4">
-        <div className="inline-flex rounded-lg border border-neutral-800 bg-neutral-900 p-1">
-          {(["INSTAGRAM", "FACEBOOK"] as SocialPlatform[]).map((platform) => (
-            <button
-              key={platform}
-              type="button"
-              onClick={() => setActivePlatform(platform)}
-              className={`rounded-md px-4 py-2 text-sm font-semibold transition ${
-                activePlatform === platform
-                  ? "bg-primary text-white"
-                  : "text-neutral-300 hover:bg-neutral-800"
-              }`}
-            >
-              {platformLabel(platform)}
-            </button>
-          ))}
-        </div>
+        <SocialPlatformTabs activePlatform={activePlatform} onSelect={setActivePlatform} />
       </div>
 
-      {(error || success || copied) && (
+      {dialog}
+      {(error || copied) && (
         <div className="fixed left-1/2 top-16 z-50 w-fit max-w-[calc(100%-2rem)] -translate-x-1/2 sm:top-4 sm:max-w-3xl">
           <div
             className={`rounded-lg border p-3 text-sm shadow-2xl shadow-black/40 backdrop-blur-md ${
@@ -223,7 +243,7 @@ export default function NewsSocialManager({ news }: Props) {
                 : "border-green-800 bg-green-950/95 text-green-200"
             }`}
           >
-            {error || copied ? (copied ? `${copied} copiado.` : error) : success}
+            {copied ? `${copied} copiado.` : error}
           </div>
         </div>
       )}
@@ -236,7 +256,7 @@ export default function NewsSocialManager({ news }: Props) {
             </span>
             <textarea
               className={`${inputClass} min-h-20 resize-y`}
-              disabled={busy}
+              disabled={busy || readOnly}
               value={instructions[activePlatform]}
               onChange={(event) =>
                 setInstructions((current) => ({ ...current, [activePlatform]: event.target.value }))
@@ -254,7 +274,7 @@ export default function NewsSocialManager({ news }: Props) {
                     </span>
                     <textarea
                       className={`${inputClass} min-h-36 resize-y leading-relaxed`}
-                      disabled={busy}
+                      disabled={busy || readOnly}
                       value={content.caption ?? ""}
                       onChange={(event) => setField("caption", event.target.value)}
                     />
@@ -266,7 +286,7 @@ export default function NewsSocialManager({ news }: Props) {
                     </span>
                     <textarea
                       className={`${inputClass} min-h-20 resize-y`}
-                      disabled={busy}
+                      disabled={busy || readOnly}
                       value={content.hashtags ?? ""}
                       onChange={(event) => setField("hashtags", event.target.value)}
                     />
@@ -278,7 +298,7 @@ export default function NewsSocialManager({ news }: Props) {
                     </span>
                     <textarea
                       className={`${inputClass} min-h-20 resize-y`}
-                      disabled={busy}
+                      disabled={busy || readOnly}
                       value={content.altText ?? ""}
                       onChange={(event) => setField("altText", event.target.value)}
                     />
@@ -292,7 +312,7 @@ export default function NewsSocialManager({ news }: Props) {
                     </span>
                     <textarea
                       className={`${inputClass} min-h-44 resize-y leading-relaxed`}
-                      disabled={busy}
+                      disabled={busy || readOnly}
                       value={content.body ?? ""}
                       onChange={(event) => setField("body", event.target.value)}
                     />
@@ -304,7 +324,7 @@ export default function NewsSocialManager({ news }: Props) {
                     </span>
                     <textarea
                       className={`${inputClass} min-h-16 resize-y`}
-                      disabled={busy}
+                      disabled={busy || readOnly}
                       value={content.hashtags ?? ""}
                       onChange={(event) => setField("hashtags", event.target.value)}
                     />
@@ -318,7 +338,7 @@ export default function NewsSocialManager({ news }: Props) {
                 </span>
                 <input
                   className={inputClass}
-                  disabled={busy}
+                  disabled={busy || readOnly}
                   value={content.callToAction ?? ""}
                   onChange={(event) => setField("callToAction", event.target.value)}
                 />
@@ -327,16 +347,21 @@ export default function NewsSocialManager({ news }: Props) {
           )}
 
           <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-            <button
+            {!readOnly && !showResult && <button type="button" disabled={busy || blocked}
+              onClick={() => setResultVisible((current) => ({ ...current, [activePlatform]: true }))}
+              className="rounded-lg border border-neutral-700 px-4 py-2.5 text-sm font-semibold text-neutral-100 hover:bg-neutral-800 disabled:opacity-50">
+              Preparar manualmente
+            </button>}
+            {!readOnly && <button
               type="button"
-              disabled={busy}
+              disabled={busy || blocked}
               onClick={() => onGenerate(activePlatform)}
               className="inline-flex items-center justify-center gap-2 rounded-lg border border-neutral-700 px-4 py-2.5 text-sm font-semibold text-neutral-100 transition hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {generating === activePlatform ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
               Generar
-            </button>
-            <button
+            </button>}
+            {!readOnly && <button
               type="button"
               disabled={busy || !canSave}
               onClick={() => onSave(activePlatform)}
@@ -344,7 +369,7 @@ export default function NewsSocialManager({ news }: Props) {
             >
               {saving === activePlatform ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
               Guardar
-            </button>
+            </button>}
           </div>
         </div>
 
@@ -372,14 +397,14 @@ type PreviewProps = {
   onCopy: (label: string, value?: string | null) => void;
 };
 
-function SocialPreview({ news, platform, content, onCopy }: PreviewProps) {
+export function SocialPreview({ news, platform, content, onCopy }: PreviewProps) {
   const copyAll = getCopyText(platform, content);
 
   return (
     <aside className="rounded-xl border border-neutral-800 bg-neutral-900/70 p-4">
       <div className="mb-3 flex items-center justify-between gap-2">
         <p className="text-xs font-medium uppercase tracking-wide text-primary-light">
-          Preview {platformLabel(platform)}
+          Vista previa de {platformLabel(platform)}
         </p>
         <button
           type="button"
@@ -433,7 +458,7 @@ function SocialPreview({ news, platform, content, onCopy }: PreviewProps) {
           <>
             <CopyButton label="Caption" value={content.caption} onCopy={onCopy} />
             <CopyButton label="Hashtags" value={content.hashtags} onCopy={onCopy} />
-            <CopyButton label="Alt text" value={content.altText} onCopy={onCopy} />
+            <CopyButton label="Texto alternativo" value={content.altText} onCopy={onCopy} />
           </>
         )}
         {platform === "FACEBOOK" && (

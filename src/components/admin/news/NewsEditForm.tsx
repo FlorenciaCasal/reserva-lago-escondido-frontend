@@ -542,11 +542,6 @@ function NewsEditor({ newsId, isAdmin = false, isManager = false, isEditor = fal
 
       <fieldset key={reloadKey} disabled={saving || uploadingImage || uploadingVideo || versionState.busy || versionState.blocked} className="contents">
       {news && <NewsGalleryManager newsId={news.id} readOnly={consulting} />}
-
-      {news && !consulting && (
-        <NewsSocialManager news={news} />
-      )}
-
       </fieldset>
 
       {(uploadingImage || uploadingVideo) && (
@@ -556,6 +551,9 @@ function NewsEditor({ newsId, isAdmin = false, isManager = false, isEditor = fal
         </div>
       )}
       </fieldset>
+      {news && <fieldset disabled={!consulting && (saving || uploadingImage || uploadingVideo || versionState.busy || versionState.blocked)} className="contents">
+        <NewsSocialManager key={reloadKey} news={news} readOnly={consulting} />
+      </fieldset>}
     </div>
     </EditorialVersionProvider>
   );

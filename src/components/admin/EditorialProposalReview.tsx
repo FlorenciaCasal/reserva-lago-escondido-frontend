@@ -24,6 +24,9 @@ import NewsGalleryManager from "@/components/admin/news/NewsGalleryManager";
 import { getAdminProject, listAdminProjectAdvances, listAdminProjectImages } from "@/services/projects";
 import { getAdminNews } from "@/services/news";
 import { proposalChangedSections } from "@/lib/editorial-changes";
+import NewsSocialManager from "@/components/admin/news/NewsSocialManager";
+import { listNewsSocialContents } from "@/services/news";
+import type { NewsSocialContent } from "@/types/news";
 import { hasUnsavedProposalText, proposalTextState, shouldWarnOnProposalExit } from "@/lib/proposal-text-state";
 import { ProposalPendingChangesProvider } from "@/components/admin/ProposalPendingChanges";
 import type { Project, ProjectAdvance, ProjectImage } from "@/types/project";
@@ -78,7 +81,7 @@ function ProposalEditor({ initialProposal, canReview, canWithdraw }: { initialPr
   }, []);
   const [message, setMessage] = React.useState<string | null>(null);
   const [reloading, setReloading] = React.useState(false);
-  const [original, setOriginal] = React.useState<{ content: Project | News; advances?: ProjectAdvance[]; images?: ProjectImage[] } | null>(null);
+  const [original, setOriginal] = React.useState<{ content: Project | News; advances?: ProjectAdvance[]; images?: ProjectImage[]; social?: NewsSocialContent[] } | null>(null);
   const [originalError, setOriginalError] = React.useState<string | null>(null);
   const coordinator = useEditingCoordinator({ mode: "proposal", contentType: initialProposal.contentType, contentId: initialProposal.contentId, proposalId: initialProposal.id });
   const state = useEditorialVersion(coordinator);
@@ -91,7 +94,8 @@ function ProposalEditor({ initialProposal, canReview, canWithdraw }: { initialPr
     const source = initialProposal.contentType === "PROJECT"
       ? Promise.all([getAdminProject(initialProposal.contentId), listAdminProjectAdvances(initialProposal.contentId), listAdminProjectImages(initialProposal.contentId)])
           .then(([content, advances, images]) => ({ content, advances, images }))
-      : getAdminNews(initialProposal.contentId).then((content) => ({ content }));
+      : Promise.all([getAdminNews(initialProposal.contentId), listNewsSocialContents(initialProposal.contentId)])
+          .then(([content, social]) => ({ content, social }));
     source.then((value) => { if (active) setOriginal(value); })
       .catch(() => { if (active) setOriginalError("No se pudo consultar el original para identificar los cambios. Actualizá los datos antes de aprobar."); });
     return () => { active = false; };
@@ -233,7 +237,7 @@ function ProposalEditor({ initialProposal, canReview, canWithdraw }: { initialPr
             </section>}
       </aside>
     </div>
-    {pending && <p className="rounded-xl border border-neutral-800 bg-neutral-950/70 p-4 text-sm leading-6 text-neutral-300">{proposal.contentType === "PROJECT" ? "Las imágenes, galerías, documentos y avances se guardan al confirmar cada operación." : "Las imágenes y la galería se guardan al confirmar cada operación."} {canReview ? "Guardar sin aprobar conserva los cambios de texto pendientes de revisión y no modifica el contenido público." : "Guardar cambios conserva los cambios de texto en la propuesta y no modifica el contenido público."}</p>}
+    {pending && <p className="rounded-xl border border-neutral-800 bg-neutral-950/70 p-4 text-sm leading-6 text-neutral-300">{proposal.contentType === "PROJECT" ? "Las imágenes, galerías, documentos y avances se guardan al confirmar cada operación." : "Las imágenes, la galería y los textos sociales se guardan al confirmar cada operación."} {canReview ? "Guardar sin aprobar conserva los cambios de texto pendientes de revisión y no modifica el contenido público." : "Guardar cambios conserva los cambios de texto en la propuesta y no modifica el contenido público."}</p>}
     <fieldset disabled={disabled} key={reloadKey} className="space-y-6">
       {proposal.contentType === "PROJECT" ? <>
         <ProjectGalleryManager projectId={proposal.contentId} readOnly={!pending} />
@@ -241,6 +245,11 @@ function ProposalEditor({ initialProposal, canReview, canWithdraw }: { initialPr
         <ProjectAdvancesManager projectId={proposal.contentId} readOnly={!pending} />
       </> : <NewsGalleryManager newsId={proposal.contentId} readOnly={!pending} />}
     </fieldset>
+    {proposal.contentType === "NEWS" && <NewsSocialManager key={`social-${reloadKey}`} news={{
+      id: proposal.contentId, title: proposal.snapshot.title, summary: proposal.snapshot.summary,
+      content: proposal.snapshot.content, slug: proposal.snapshot.slug, status: proposal.snapshot.status,
+      imageUrl: proposal.snapshot.imageUrl,
+    }} proposalId={proposal.id} readOnly={!pending || reloading} />}
     {pending && <div className="flex flex-wrap justify-end gap-3 border-t border-neutral-700 pt-5">
       {canWithdraw && <button type="button" onClick={() => resolve("withdraw")} disabled={disabled} className="rounded-lg border border-red-800 px-4 py-2.5 text-sm font-semibold text-red-200 hover:bg-red-950/50 disabled:opacity-50">Retirar propuesta</button>}
       <button type="button" onClick={save} disabled={disabled || !dirty || !valid} className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-dark disabled:bg-neutral-700 disabled:text-neutral-400">{canReview ? "Guardar sin aprobar" : "Guardar cambios"}</button>

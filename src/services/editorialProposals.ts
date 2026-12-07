@@ -1,5 +1,6 @@
 import type { EditorialProposal, EditorialProposalUpdate, EditorialContentType, EditorialProposalStatus, EditorialMediaMutation, DraftMediaReference } from "@/types/editorial";
 import type { MediaAsset } from "@/types/project";
+import type { GenerateNewsSocialInput, NewsSocialContent, NewsSocialContentInput, SocialPlatform } from "@/types/news";
 
 import { assertDirectScope, assertProposalScope, parseEditorialResponse as parseJson, parseDirectMutation, requireEditorialVersion, revisionUrl } from "@/lib/editorial-http";
 import type { MutationObserver, RevisionOptions } from "@/lib/editorial-http";
@@ -51,6 +52,22 @@ async function resolveProposal(id: string, action: "approve" | "discard" | "with
 export const approveEditorialProposal = (id: string, version: number, observer?: MutationObserver) => resolveProposal(id, "approve", version, observer);
 export const discardEditorialProposal = (id: string, version: number, observer?: MutationObserver) => resolveProposal(id, "discard", version, observer);
 export const withdrawEditorialProposal = (id: string, version: number, observer?: MutationObserver) => resolveProposal(id, "withdraw", version, observer);
+
+export async function saveProposalSocialContent(id: string, platform: SocialPlatform, input: NewsSocialContentInput, expectedVersion: number, observer?: MutationObserver) {
+  assertProposalScope(observer, id);
+  requireEditorialVersion(expectedVersion);
+  return (await proposalMutation(await fetch(`/api/admin/editorial-proposals/${id}/social/${platform}?expectedVersion=${expectedVersion}`, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+  }), observer, true))!;
+}
+
+export async function generateProposalSocialContent(id: string, platform: SocialPlatform, input: GenerateNewsSocialInput, expectedVersion: number, observer?: MutationObserver) {
+  assertProposalScope(observer, id);
+  requireEditorialVersion(expectedVersion);
+  return parseJson<NewsSocialContent>(await fetch(`/api/admin/editorial-proposals/${id}/social/${platform}/generate?expectedVersion=${expectedVersion}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+  }));
+}
 
 export async function uploadProposalMedia(proposalId: string, kind: "IMAGE" | "DOCUMENT", file: File) {
   const form = new FormData();

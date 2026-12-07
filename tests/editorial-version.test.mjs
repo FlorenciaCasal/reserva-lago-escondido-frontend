@@ -38,6 +38,7 @@ const { canGenerateDraft, generationFingerprint, hasManualDraftChanges } = load(
 const makeCoordinator = (mode = "direct", contentId = "project-a") => new EditorialVersionCoordinator({ mode, contentType: "PROJECT", contentId, ...(mode === "proposal" ? { proposalId: "proposal-a" } : {}) });
 const initialized = (version = 0) => { const current = makeCoordinator(); current.replaceFromLoadedData(version, () => {}); return current; };
 const proposalFixture = () => ({ id: "proposal-a", contentId: "project-a", contentType: "PROJECT", baseRevision: 80, proposalVersion: 0, status: "PENDING", snapshot: { contentType: "PROJECT", title: "Base", summary: "Resumen", content: "Texto", slug: "base", featured: false, advances: [{ id: "advance-a", title: "Avance", description: "Detalle", advanceDate: "2026-12-01", imageAssetId: "private-image", gallery: [] }] } });
+const newsProposalFixture = () => ({ id: "social-proposal", contentId: "news-a", contentType: "NEWS", baseRevision: 4, proposalVersion: 0, status: "PENDING", snapshot: { schemaVersion: 1, contentType: "NEWS", id: "news-a", title: "Propuesta", summary: "Resumen", content: "Contenido", slug: "propuesta", status: "PUBLISHED", editorialDate: "2026-12-01", images: [], gallery: [], social: [{ id: "instagram-original", platform: "INSTAGRAM", caption: "Original" }] } });
 
 function proposalManagers() {
   let proposal = proposalFixture();
@@ -176,6 +177,125 @@ test("failed news creation neither announces success nor navigates", async (t) =
     () => events.push("navigate"),
   ));
   assert.deepEqual(events, []);
+});
+
+test("proposal social save uses its own version and confirmed snapshot without changing the other platform", async (t) => {
+  const proposal = newsProposalFixture();
+  const coordinator = new EditorialVersionCoordinator({ mode: "proposal", contentType: "NEWS", contentId: "news-a", proposalId: proposal.id });
+  coordinator.replaceFromLoadedData(0, () => {});
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, "/api/admin/editorial-proposals/social-proposal/social/FACEBOOK?expectedVersion=0");
+    assert.equal(init.method, "PUT");
+    assert.deepEqual(JSON.parse(init.body), { body: "Facebook nuevo" });
+    return Response.json({ ...proposal, proposalVersion: 1, snapshot: { ...proposal.snapshot, social: [
+      proposal.snapshot.social[0], { platform: "FACEBOOK", draftKey: "stable-key", body: "Facebook nuevo" },
+    ] } });
+  });
+  const confirmed = await coordinator.run((context) => proposals.saveProposalSocialContent(proposal.id, "FACEBOOK", { body: "Facebook nuevo" }, context.expectedVersion, context));
+  assert.equal(coordinator.getSnapshot().version, 1);
+  assert.deepEqual(confirmed.snapshot.social, [proposal.snapshot.social[0], { platform: "FACEBOOK", draftKey: "stable-key", body: "Facebook nuevo" }]);
+});
+
+test("proposal social generation uses proposal scope and does not advance its version", async (t) => {
+  const coordinator = new EditorialVersionCoordinator({ mode: "proposal", contentType: "NEWS", contentId: "news-a", proposalId: "social-proposal" });
+  coordinator.replaceFromLoadedData(3, () => {});
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, "/api/admin/editorial-proposals/social-proposal/social/INSTAGRAM/generate?expectedVersion=3");
+    assert.equal(init.method, "POST");
+    return Response.json({ platform: "INSTAGRAM", caption: "Generado" });
+  });
+  const result = await coordinator.prepare(() => proposals.generateProposalSocialContent("social-proposal", "INSTAGRAM", {}, 3, { identity: coordinator.identity }));
+  assert.equal(result.caption, "Generado");
+  assert.equal(coordinator.getSnapshot().version, 3);
+});
+
+test("saved social proposal differences identify Facebook and Instagram separately", () => {
+  const proposal = newsProposalFixture();
+  const original = { content: { ...proposal.snapshot, title: "Propuesta" }, social: [{ platform: "INSTAGRAM", caption: "Original" }] };
+  proposal.snapshot.social[0].caption = "Instagram corregido";
+  proposal.snapshot.social.push({ platform: "FACEBOOK", draftKey: "new-facebook", body: "Facebook nuevo" });
+  assert.deepEqual(proposalChangedSections(proposal, original).filter((label) => label.startsWith("Texto de ")), ["Texto de Instagram", "Texto de Facebook"]);
+});
+
+test("the reused social manager respects draft, proposal and consultation contexts", () => {
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const { EditorialVersionProvider } = load("src/components/admin/EditorialVersionContext.tsx");
+  const { EditorialProposalAccess } = load("src/components/admin/EditorialManagersContext.tsx");
+  const { default: NewsSocialManager } = load("src/components/admin/news/NewsSocialManager.tsx");
+  const newsItem = { id: "news-a", title: "Novedad", summary: "Resumen", content: "Texto", slug: "novedad", status: "DRAFT" };
+  const draft = new EditorialVersionCoordinator({ mode: "own-draft", contentType: "NEWS", contentId: "news-a" });
+  draft.replaceFromLoadedData(0, () => {});
+  const editable = renderToStaticMarkup(React.createElement(EditorialVersionProvider, { value: draft }, React.createElement(NewsSocialManager, { news: newsItem })));
+  assert.match(editable, /Generar/);
+  assert.match(editable, /Preparar manualmente/);
+  const consulted = renderToStaticMarkup(React.createElement(EditorialVersionProvider, { value: draft }, React.createElement(NewsSocialManager, { news: newsItem, readOnly: true })));
+  assert.match(consulted, />Instagram<|>Instagram<\/button>/);
+  assert.match(consulted, />Facebook<|>Facebook<\/button>/);
+  assert.doesNotMatch(consulted, />Generar</);
+  assert.doesNotMatch(consulted, />Guardar</);
+  assert.doesNotMatch(consulted, /Preparar manualmente/);
+  const proposal = newsProposalFixture();
+  const proposalVersion = new EditorialVersionCoordinator({ mode: "proposal", contentType: "NEWS", contentId: "news-a", proposalId: proposal.id });
+  proposalVersion.replaceFromLoadedData(0, () => {});
+  const proposalMarkup = renderToStaticMarkup(React.createElement(EditorialVersionProvider, { value: proposalVersion },
+    React.createElement(EditorialProposalAccess.Provider, { value: { get: () => proposal, confirmed: () => {} } },
+      React.createElement(NewsSocialManager, { news: newsItem, proposalId: proposal.id }))));
+  assert.match(proposalMarkup, /Redes sociales/);
+  assert.throws(() => renderToStaticMarkup(React.createElement(EditorialVersionProvider, { value: proposalVersion },
+    React.createElement(NewsSocialManager, { news: newsItem }))), /otro contenido editorial/);
+});
+
+test("read-only news and resolved proposal leave social navigation outside disabled editing fieldsets", () => {
+  for (const file of ["src/components/admin/news/NewsEditForm.tsx", "src/components/admin/EditorialProposalReview.tsx"]) {
+    const source = ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    let found = false;
+    function visit(node, fieldsets = []) {
+      if (ts.isJsxElement(node)) {
+        const opening = node.openingElement;
+        const next = opening.tagName.getText(source) === "fieldset" ? [...fieldsets, opening] : fieldsets;
+        node.children.forEach((child) => visit(child, next));
+        return;
+      }
+      if (ts.isJsxSelfClosingElement(node) && node.tagName.getText(source) === "NewsSocialManager") {
+        found = true;
+        for (const fieldset of fieldsets) {
+          const disabled = fieldset.attributes.properties.find((attribute) => attribute.name?.text === "disabled");
+          assert.ok(!disabled || disabled.initializer?.getText(source).includes("!consulting"), `${file}: social navigation is disabled in consultation`);
+        }
+      }
+      ts.forEachChild(node, (child) => visit(child, fieldsets));
+    }
+    visit(source);
+    assert.equal(found, true, `${file}: social manager should be mounted`);
+  }
+});
+
+test("read-only social tabs switch platforms and preview copy remains available without mutation controls", () => {
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const { SocialPlatformTabs, SocialPreview } = load("src/components/admin/news/NewsSocialManager.tsx");
+  const selected = [];
+  const tabs = SocialPlatformTabs({ activePlatform: "INSTAGRAM", onSelect: (platform) => selected.push(platform) });
+  const buttons = tabs.props.children;
+  assert.deepEqual(buttons.map((button) => button.props.children), ["Instagram", "Facebook"]);
+  assert.ok(buttons.every((button) => button.props.disabled !== true));
+  buttons[1].props.onClick(); buttons[0].props.onClick();
+  assert.deepEqual(selected, ["FACEBOOK", "INSTAGRAM"]);
+  for (const [platform, content, expected] of [
+    ["INSTAGRAM", { caption: "Instagram original", hashtags: "#reserva" }, "Instagram original\n\n#reserva"],
+    ["FACEBOOK", { body: "Facebook original", hashtags: "#reserva" }, "Facebook original\n\n#reserva"],
+  ]) {
+    const copied = [];
+    const preview = SocialPreview({ news: { id: "news-a", title: "Novedad" }, platform, content, onCopy: (label, value) => copied.push([label, value]) });
+    const markup = renderToStaticMarkup(preview);
+    assert.match(markup, new RegExp(`${platform === "INSTAGRAM" ? "Instagram" : "Facebook"} original`));
+    assert.match(markup, /aria-label="Copiar contenido completo"/);
+    const fullCopy = preview.props.children[0].props.children[1];
+    assert.notEqual(fullCopy.props.disabled, true);
+    fullCopy.props.onClick();
+    assert.deepEqual(copied, [["Contenido completo", expected]]);
+  }
 });
 
 test("saved proposal differences use the locked original and include related media", () => {

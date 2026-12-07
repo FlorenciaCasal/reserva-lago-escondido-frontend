@@ -23,7 +23,7 @@ export type ProjectEditorialSnapshot = SnapshotBase & {
 };
 export type NewsEditorialSnapshot = SnapshotBase & {
   contentType: "NEWS"; editorialDate: string;
-  social: (NewsSocialContentInput & { id: string; platform: SocialPlatform })[];
+  social: (NewsSocialContentInput & { id?: string; draftKey?: string; platform: SocialPlatform })[];
 };
 
 type ProposalMetadata = {

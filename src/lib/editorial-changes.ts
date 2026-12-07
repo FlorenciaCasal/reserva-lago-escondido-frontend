@@ -1,8 +1,8 @@
 import type { EditorialProposal } from "@/types/editorial";
 import type { Project, ProjectAdvance, ProjectImage } from "@/types/project";
-import type { News } from "@/types/news";
+import type { News, NewsSocialContent } from "@/types/news";
 
-type Original = { content: Project | News; advances?: ProjectAdvance[]; images?: ProjectImage[] };
+type Original = { content: Project | News; advances?: ProjectAdvance[]; images?: ProjectImage[]; social?: NewsSocialContent[] };
 
 /** Compare the saved proposal with the locked original; local unsaved form values are excluded. */
 export function proposalChangedSections(proposal: EditorialProposal, original: Original): string[] {
@@ -41,6 +41,15 @@ export function proposalChangedSections(proposal: EditorialProposal, original: O
     const news = content as News;
     changed("Fecha editorial", snapshot.editorialDate, news.editorialDate);
     changed("Imágenes secundarias", images(snapshot.images), images(news.images ?? []));
+    if (original.social) {
+      for (const platform of ["INSTAGRAM", "FACEBOOK"] as const) {
+        const fields = (item: { caption?: string | null; body?: string | null; hashtags?: string | null; callToAction?: string | null; altText?: string | null } | undefined) =>
+          [item?.caption ?? null, item?.body ?? null, item?.hashtags ?? null, item?.callToAction ?? null, item?.altText ?? null];
+        changed(`Texto de ${platform === "INSTAGRAM" ? "Instagram" : "Facebook"}`,
+          fields(snapshot.social.find((item) => item.platform === platform)),
+          fields(original.social.find((item) => item.platform === platform)));
+      }
+    }
   }
   return changes;
 }
