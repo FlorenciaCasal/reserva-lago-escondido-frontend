@@ -4,7 +4,7 @@ import React from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Save, Sparkles, Upload } from "lucide-react";
 import { createNews, generateNewsDraft, uploadNewsImage } from "@/services/news";
-import type { GenerateNewsInput, GeneratedNewsDraft, NewsStatus } from "@/types/news";
+import type { CreateNewsInput, GenerateNewsInput, GeneratedNewsDraft, NewsStatus } from "@/types/news";
 import NewsWebPreview from "@/components/admin/news/NewsWebPreview";
 import { useToast } from "@/components/ui/Toast";
 import { useConfirmDialog } from "@/components/admin/ConfirmDialog";
@@ -56,6 +56,16 @@ type Props = {
   isManager?: boolean;
   isEditor?: boolean;
 };
+
+export async function createNewsWithFeedback(
+  input: CreateNewsInput,
+  toast: ReturnType<typeof useToast>,
+  navigate: (href: string) => void,
+) {
+  const saved = await createNews(input);
+  toast(saved.status === "PUBLISHED" ? "Novedad publicada correctamente" : "Novedad guardada como borrador correctamente", undefined, "success");
+  navigate(`/admin/novedades/${saved.id}/editar`);
+}
 
 export default function NewsAiForm({ isAdmin, isManager = false, isEditor = false }: Props) {
   const canPublish = isAdmin || isManager;
@@ -168,7 +178,7 @@ export default function NewsAiForm({ isAdmin, isManager = false, isEditor = fals
     setSuccess(null);
 
     try {
-      const saved = await createNews({
+      await createNewsWithFeedback({
         title: draft.title,
         summary: draft.summary,
         content: draft.content,
@@ -179,8 +189,7 @@ export default function NewsAiForm({ isAdmin, isManager = false, isEditor = fals
         videoAssetId: null,
         editorialDate: editorialDate || null,
         status: canPublish ? status : "DRAFT",
-      });
-      router.push(`/admin/novedades/${saved.id}/editar`);
+      }, toast, (href) => router.push(href));
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {

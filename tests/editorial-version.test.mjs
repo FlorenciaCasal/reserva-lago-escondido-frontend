@@ -145,6 +145,39 @@ test("a rejected project creation cannot produce a saved-project context", async
   await assert.rejects(projects.createProject({ title: "Sin guardar", summary: "Resumen", content: "Texto", slug: "sin-guardar", status: "DRAFT" }));
 });
 
+for (const confirmedStatus of ["DRAFT", "PUBLISHED"]) test(`news creation announces confirmed ${confirmedStatus} before navigation`, async (t) => {
+  const { createNewsWithFeedback } = load("src/components/admin/news-ai/NewsAiForm.tsx");
+  const events = [];
+  const requestedStatus = confirmedStatus === "DRAFT" ? "PUBLISHED" : "DRAFT";
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, "/api/admin/news");
+    assert.equal(init.method, "POST");
+    assert.equal(JSON.parse(init.body).status, requestedStatus);
+    return Response.json({ id: "confirmed-news", status: confirmedStatus }, { status: 201 });
+  });
+  await createNewsWithFeedback(
+    { title: "Novedad", summary: "Resumen", content: "Texto", slug: "novedad", status: requestedStatus },
+    (message, ttl, kind) => events.push({ type: "toast", message, ttl, kind }),
+    (href) => events.push({ type: "navigate", href }),
+  );
+  assert.deepEqual(events, [
+    { type: "toast", message: confirmedStatus === "DRAFT" ? "Novedad guardada como borrador correctamente" : "Novedad publicada correctamente", ttl: undefined, kind: "success" },
+    { type: "navigate", href: "/admin/novedades/confirmed-news/editar" },
+  ]);
+});
+
+test("failed news creation neither announces success nor navigates", async (t) => {
+  const { createNewsWithFeedback } = load("src/components/admin/news-ai/NewsAiForm.tsx");
+  const events = [];
+  t.mock.method(globalThis, "fetch", async () => Response.json({ message: "Error de guardado" }, { status: 500 }));
+  await assert.rejects(createNewsWithFeedback(
+    { title: "Novedad", summary: "Resumen", content: "Texto", slug: "novedad", status: "DRAFT" },
+    () => events.push("toast"),
+    () => events.push("navigate"),
+  ));
+  assert.deepEqual(events, []);
+});
+
 test("saved proposal differences use the locked original and include related media", () => {
   const proposal = proposalFixture();
   proposal.snapshot.images = []; proposal.snapshot.gallery = []; proposal.snapshot.documents = [];
