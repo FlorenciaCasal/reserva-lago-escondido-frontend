@@ -1,0 +1,175 @@
+{
+  "phase": "4.4.B",
+  "complete": true,
+  "status": "Fase 4.4.B completa: contratos contextuales de borradores propios y guardado textual con medios confirmados; frontend y backend integrados.",
+  "scope": "Cierre puntual de dos incompatibilidades en backend y frontend; sin commits, cambios de rama, push, merge, despliegue, infraestructura ni inicio de 4.5.",
+  "createdInThisExecution": [
+    "src/lib/editorial-managers.ts",
+    "src/components/admin/EditorialManagersContext.tsx",
+    "src/components/admin/OriginalEditorialLock.tsx",
+    "src/components/admin/media/EditorialMainMedia.tsx",
+    "docs/fase-4.4-b-verificacion.json"
+  ],
+  "modifiedInThisExecutionIncludingPreviouslyUntracked": [
+    "src/lib/editorial-version.ts",
+    "src/lib/editorial-contracts.ts",
+    "src/types/editorial.ts",
+    "src/services/editorialProposals.ts",
+    "src/components/admin/EditorialProposalReview.tsx",
+    "src/components/admin/media/MediaGalleryManager.tsx",
+    "src/components/admin/projects/ProjectGalleryManager.tsx",
+    "src/components/admin/projects/ProjectDocumentsManager.tsx",
+    "src/components/admin/projects/ProjectAdvancesManager.tsx",
+    "src/components/admin/projects/ProjectEditForm.tsx",
+    "src/components/admin/projects/ProjectAdminList.tsx",
+    "src/components/admin/news/NewsGalleryManager.tsx",
+    "src/components/admin/news/NewsSocialManager.tsx",
+    "src/components/admin/news/NewsEditForm.tsx",
+    "src/components/admin/news/NewsAdminList.tsx",
+    "src/components/admin/projects-ai/ProjectAiForm.tsx",
+    "src/components/admin/news-ai/NewsAiForm.tsx",
+    "src/app/admin/proyectos-ia/page.tsx",
+    "src/app/admin/novedades-ia/page.tsx",
+    "tests/editorial-version.test.mjs"
+  ],
+  "reusedManagers": [
+    "MediaGalleryManager conserva la presentación común, formularios, validación y feedback; reemplazo de imágenes agregado sobre las relaciones existentes.",
+    "ProjectGalleryManager y NewsGalleryManager seleccionan persistencia por identidad editorial.",
+    "ProjectDocumentsManager permite archivos, metadatos, eliminación de asociaciones y reordenamientos secuenciales.",
+    "ProjectAdvancesManager permite crear y editar avances persistidos o nuevos con draftKey confirmado, medios principales y galería del avance.",
+    "ProjectEditForm y NewsEditForm conservan sus campos locales y comparten el coordinador con los gestores secundarios.",
+    "NewsSocialManager consume revisiones confirmadas; no se monta en propuestas.",
+    "EditorialProposalReview monta los gestores habituales; EditorialProposalMediaManager queda sin uso en la revisión, sin eliminar físicamente su archivo."
+  ],
+  "persistence": {
+    "direct": "Servicios existentes /api/admin/projects y /api/admin/news. expectedRevision en query para relaciones y acciones, JSON en actualizaciones principales; confirmación centralizada de X-Editorial-Revision. Sin GET previo para forzar una revisión.",
+    "ownDraft": "Cargas /api/admin/editorial-media/drafts/{PROJECT|NEWS}/{contentId}/{IMAGE|DOCUMENT}?expectedRevision=n y asociaciones contextuales /references?expectedRevision=n. Carga confirma revisión sin incrementarla; asociación confirma su revisión con cabecera. YouTube y CRUD textual sin archivos protegidos usan operaciones autorizadas por el backend para el borrador propio.",
+    "proposal": "Carga /api/admin/editorial-media/proposals/{proposalId}/{IMAGE|DOCUMENT}, 201 sin incremento. Referencias POST/PUT/DELETE exigen cuerpo EditorialProposalResponse en respuesta 200. El adaptador usa PUT ATTACH/REMOVE/REORDER con expectedVersion y consume el snapshot y proposalVersion de esa misma respuesta. Ninguna operación del adaptador de propuestas usa endpoints del original ni GET para inferir versiones.",
+    "metadata": "REORDER admite sortOrder y metadatos según EditorialMediaService.updateSnapshotReference. Se utiliza para conservar archivos existentes del snapshot sin intentar reasociar un archivo público original como Editor.",
+    "newRelations": "Se conserva referenceKey canónica devuelta por backend, incluyendo sufijos :new:{draftKey}. Son claves de presentación y de referencia; no se envían como UUID de entidades persistidas.",
+    "draftDocumentRead": "El contrato contextual de documentos devuelve 204. Se consulta la colección para identificar una única relación nueva con el archivo subido; nunca se adopta una revisión de esa lectura. Si no hay una coincidencia única, se detiene la operación y se exige recarga explícita.",
+    "terminalDeletion": "Los listados conservan eliminación terminal y revisión de su fila; no inventan una nueva revisión después de eliminar contenido."
+  },
+  "advances": {
+    "new": "Primer PUT textual de propuesta omite id y draftKey para el avance nuevo. La respuesta genera draftKey; guardados siguientes reenvían esa clave. Avances persistidos reenvían id.",
+    "media": "project.advance:{id}.image|video, project.advance:new:{draftKey}.image|video y project.advance.gallery:{id|new:draftKey}:{id|new|new:relationDraftKey}. Se reutilizan las referenceKey exactas de las relaciones nuevas.",
+    "textPreservation": "El DTO textual envía todos los avances y únicamente campos permitidos. No reenvía arrays multimedia ni regenera claves. El backend conserva las asociaciones mediante sus claves existentes.",
+    "deletionLimitation": "EditorialProposalService.mergeAdvanceFields exige conservar todos los avances persistidos y todos los nuevos con draftKey. No se ofrece eliminación de avances en propuestas. No se amplió ese alcance backend."
+  },
+  "coordination": [
+    "Una identidad y coordinador por pantalla: direct, own-draft o proposal con tipo, contentId y proposalId cuando corresponde.",
+    "sequence conserva el bloqueo de pantalla durante operaciones compuestas y confirma cada paso antes del siguiente. Rechaza pasos paralelos y mutaciones externas al alcance de la secuencia.",
+    "Los alcances temporales de persistencia no pueden reutilizar el permiso de una secuencia desde otra operación de la pantalla.",
+    "Ante un fallo posterior a pasos confirmados, se informa ejecución parcial, se detienen los pasos restantes y se bloquea hasta recarga explícita.",
+    "Las actualizaciones de snapshot confirmado no reinicializan los textos principales locales. Los cambios confirmados de medios y orden reconcilian solo esos campos del gestor, conservando sus textos locales.",
+    "La recarga explícita requiere confirmación y reemplaza todos los gestores mediante una clave de recarga; las versiones propias exitosas no provocan remontajes.",
+    "Los originales con propuesta pendiente se consultan en modo de solo lectura; la consulta de metadatos de bloqueo nunca cambia la revisión del coordinador.",
+    "Los listados usan la revisión de la fila, bloqueo síncrono para evitar doble operación, feedback centralizado de conflicto y recarga explícita."
+  ],
+  "privacy": {
+    "previews": "Archivos internos mediante /api/media/{id}, imagen nativa sin optimizador Next/Image y documentos mediante enlaces autenticados. Se conservan los proxies private, no-store existentes sin modificar backend ni diseño público.",
+    "phase7": "Comprobar en el sitio público el impacto de public, no-cache, must-revalidate con ETag en ancho de banda, latencia y revalidaciones. La visibilidad debe verificarse antes de devolver 304. No se cambió esa política durante esta ejecución."
+  },
+  "validation": {
+    "focusedTests": {
+      "total": 84,
+      "passed": 84,
+      "failed": 0,
+      "skipped": 0,
+      "previousCoverage": "82 casos preservados y adaptados al contrato definitivo; 2 nuevos casos de rutas de borrador y retirada explicita."
+    },
+    "coverage": [
+      "revisión cero",
+      "cabeceras y 204",
+      "409 y bloqueo",
+      "selección de endpoints",
+      "respuesta transaccional de propuesta",
+      "draftKey y referenceKey",
+      "avances existentes y nuevos",
+      "documentos contextuales",
+      "reordenamientos encadenados y parciales",
+      "rechazo de concurrencia interna",
+      "separación de original y propuesta",
+      "restricciones UI del Editor mediante render real de React",
+      "conservación de textos locales y privacidad de proxies"
+    ],
+    "typescript": "npx tsc --noEmit: correcto",
+    "lint": "npm run lint: correcto; 2 advertencias preexistentes de VisitaClient.tsx",
+    "build": "npm run build: correcto; aviso preexistente ECONNREFUSED 127.0.0.1:8080 sin impedir el build.",
+    "diffCheck": "git diff --check en ambos repositorios: correcto",
+    "backendSuite": "JDK 21 y PostgreSQL Testcontainers: 408 tests, 0 fallos, 0 errores, 0 omitidos; suite completa ejecutada una vez tras la implementacion.",
+    "limits": "Pruebas frontend con fetch controlado y render de React; no son pruebas E2E contra PostgreSQL ni validación manual completa por roles."
+  },
+  "pendingPhase45NotStarted": [
+    "Pruebas automatizadas de integración frontend/backend de versiones y conflictos con sesiones y respuestas reales, según el plan de continuidad.",
+    "Verificar dos Editor, ADMIN y MANAGER concurrentes; bloquear originales y resolver propuestas mientras otra pantalla conserva cambios locales.",
+    "Validación técnica integrada y guía manual de roles corresponden a 4.6; no realizadas ni iniciadas aquí."
+  ],
+  "finalGit": {
+    "frontend": {
+      "path": "C:/proyectos/lago_escondido/reserva-lago-escondido-frontend",
+      "branch": "feature/etapa-2-entrega-1",
+      "head": "ac699a5b1a1cb99e3b4bffebdf75141789b0e69e",
+      "modified": 59,
+      "untracked": 29
+    },
+    "backend": {
+      "path": "C:/proyectos/lago_escondido/githubLuis2/backend-reservas-lago",
+      "branch": "feature/etapa-2-entrega-1",
+      "head": "18a182857fd4c2d4840e9c6dfd35e62b7fdd96ad",
+      "modified": 27,
+      "untracked": 6
+    }
+  },
+  "resolvedBackendIncompatibilities": [
+    {
+      "contract": "POST/PUT de galerías de proyecto, novedad y avance con sourceType=MEDIA_ASSET",
+      "evidence": "MediaGalleryItemMapper.apply llama a AuthorizationPolicyService.requireCanAssociateUploadedMedia, que rechaza siempre al Editor. EditorialMediaService.applyDraftReference admite reemplazo por ID existente, pero no creación de galerías :new ni edición completa de sus metadatos.",
+      "frontendBehavior": "Se oculta agregar imágenes en galerías del borrador propio. Se permite reemplazo contextual de imágenes existentes, eliminación de asociaciones y YouTube. No se permite editar metadatos de imágenes ni reordenar galerías mixtas desde el Editor.",
+      "minimumBackendAdjustment": "Ampliar operaciones contextuales del borrador para creación y actualización de relaciones de galería, metadatos y orden, validando autoría, pertenencia del agregado y del archivo; devolver la relación creada y X-Editorial-Revision. No relajar el permiso global de carga/asociación.",
+      "resolved": true
+    },
+    {
+      "contract": "PUT textual de Project, News y ProjectAdvance en borradores propios con archivos internos asociados",
+      "evidence": "ProjectService.applyImage/applyVideo, NewsService y ProjectAdvanceService.applyFields comprueban permiso global para mediaAssetId o /api/media/. Omitir esos campos en los PUT actuales borra las asociaciones.",
+      "frontendBehavior": "Se impide el guardado textual inseguro, sin enviar una solicitud que quite asociaciones. Se preservan textos locales. Cargas y asociaciones principales contextuales sí confirman su propia revisión. No se ofrecen cargas genéricas al Editor en creación con IA.",
+      "minimumBackendAdjustment": "Definir actualización textual contextual del Editor que conserve los medios existentes y rechace la sustitución arbitraria de archivos. Completar operaciones contextuales explícitas de retirada/reemplazo de medios principales y de avances. Mantener expectedRevision, bloqueos y autorización.",
+      "resolved": true
+    }
+  ],
+  "completion": {
+    "gallery": "CRUD existente de galerias PROJECT, NEWS y avances admite archivos privados del borrador propio verificados por autor y contexto; conserva expectedRevision y la autorizacion global existente.",
+    "text": "PUT de Project, News y ProjectAdvance para EDITOR conserva medios omitidos o identicos, valida reemplazos contextuales y usa removeImage/removeVideo para retirada explicita. ADMIN y MANAGER mantienen la semantica previa de null.",
+    "frontend": "Gestores y formularios existentes consumen el contrato corregido; se quitaron bloqueos temporales y se conservan coordinador y versiones confirmadas.",
+    "backendFilesCreated": [
+      "src/main/java/com/luismunozse/reservalago/service/EditorialMediaUpdate.java"
+    ],
+    "backendFilesModified": [
+      "src/main/java/com/luismunozse/reservalago/dto/UpdateProjectRequest.java",
+      "src/main/java/com/luismunozse/reservalago/dto/UpdateNewsRequest.java",
+      "src/main/java/com/luismunozse/reservalago/dto/UpdateProjectAdvanceRequest.java",
+      "src/main/java/com/luismunozse/reservalago/service/ProjectService.java",
+      "src/main/java/com/luismunozse/reservalago/service/NewsService.java",
+      "src/main/java/com/luismunozse/reservalago/service/ProjectAdvanceService.java",
+      "src/main/java/com/luismunozse/reservalago/service/MediaGalleryItemMapper.java",
+      "src/main/java/com/luismunozse/reservalago/service/ProjectGalleryItemService.java",
+      "src/main/java/com/luismunozse/reservalago/service/NewsGalleryItemService.java",
+      "src/main/java/com/luismunozse/reservalago/service/ProjectAdvanceGalleryItemService.java",
+      "src/test/java/com/luismunozse/reservalago/controller/EditorAuthorizationIntegrationTest.java"
+    ],
+    "frontendFilesModified": [
+      "src/lib/editorial-managers.ts",
+      "src/types/project.ts",
+      "src/types/news.ts",
+      "src/components/admin/media/MediaGalleryManager.tsx",
+      "src/components/admin/media/EditorialMainMedia.tsx",
+      "src/components/admin/projects/ProjectGalleryManager.tsx",
+      "src/components/admin/news/NewsGalleryManager.tsx",
+      "src/components/admin/projects/ProjectAdvancesManager.tsx",
+      "src/components/admin/projects/ProjectEditForm.tsx",
+      "src/components/admin/news/NewsEditForm.tsx",
+      "tests/editorial-version.test.mjs",
+      "docs/fase-4.4-b-verificacion.json"
+    ]
+  }
+}

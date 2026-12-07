@@ -10,11 +10,11 @@ import type { Project } from "@/types/project";
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
 const PROJECTS_DROPDOWN_LIMIT = 8;
 
-export default function NavbarClient({ isLogged, isAdmin, isAdminLimit }: { isLogged: boolean; isAdmin: boolean; isAdminLimit: boolean }) {
+export default function NavbarClient({ isLogged, isAdmin, isAdminLimit, isEditor }: { isLogged: boolean; isAdmin: boolean; isAdminLimit: boolean; isEditor: boolean }) {
   const pathname = usePathname();
   const showHomeLink = pathname !== "/";
   const showVisitasLink = pathname !== "/visitas";
-  const canAccessAdmin = isLogged && (isAdmin || isAdminLimit);
+  const canAccessAdmin = isLogged && (isAdmin || isAdminLimit || isEditor);
 
   // 👇 rutas donde NO queremos mostrar el navbar
   const HIDE_ON: string[] = ["/politicas-de-visita"];
@@ -164,7 +164,7 @@ export default function NavbarClient({ isLogged, isAdmin, isAdminLimit }: { isLo
 
               {canAccessAdmin && (
                 <Link
-                  href="/admin"
+                  href={isEditor ? "/admin/novedades" : "/admin"}
                   className="text-primary hover:text-secondary-dark transition pl-4"
                 >
                   ADMIN
@@ -312,7 +312,7 @@ export default function NavbarClient({ isLogged, isAdmin, isAdminLimit }: { isLo
             {canAccessAdmin && (
               <li>
                 <Link
-                  href="/admin"
+                  href={isEditor ? "/admin/novedades" : "/admin"}
                   className="block rounded-xl px-3 py-2 hover:bg-neutral-800"
                 >
                   Panel de Administración

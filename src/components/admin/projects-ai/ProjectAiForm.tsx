@@ -1,22 +1,25 @@
 "use client";
 
 import React from "react";
-import { ArrowDown, ArrowUp, CheckCircle2, Loader2, Plus, Save, Sparkles, Trash2, Upload } from "lucide-react";
-import ProjectGalleryManager from "@/components/admin/projects/ProjectGalleryManager";
-import AdminErrorNotification from "@/components/admin/AdminErrorNotification";
+import { useRouter } from "next/navigation";
+import { ArrowDown, ArrowUp, Loader2, Plus, Save, Sparkles, Trash2, Upload } from "lucide-react";
+import CreatedProjectGallery, { CreatedProjectDocuments, createdProjectContext, type CreatedProjectContext } from "./CreatedProjectGallery";
+import { useConfirmDialog } from "@/components/admin/ConfirmDialog";
+import { ProposalPendingChangesProvider } from "@/components/admin/ProposalPendingChanges";
+import { useScrollToOpenedForm } from "@/components/admin/useScrollToOpenedForm";
+import { canGenerateDraft, generationFingerprint, hasManualDraftChanges } from "@/lib/ai-generation-state";
+import { useToast } from "@/components/ui/Toast";
 import { getYouTubeThumbnailUrl, parseYouTubeVideoId } from "@/lib/youtube";
 import {
   createProject,
   createProjectDocument,
   generateProjectDraft,
-  listAdminProjects,
   uploadProjectImage,
   uploadProjectDocument,
 } from "@/services/projects";
 import type {
   GenerateProjectInput,
   GeneratedProjectDraft,
-  Project,
   ProjectDocumentInput,
   ProjectStatus,
 } from "@/types/project";
@@ -126,9 +129,40 @@ function documentTypeFromContentType(contentType: string) {
 
 type Props = {
   isAdmin: boolean;
+  isManager?: boolean;
+  isEditor?: boolean;
 };
 
-export default function ProjectAiForm({ isAdmin }: Props) {
+export function SavedProjectSummary({ created, busy, failedDocumentCount = 0, onEdit, onNew, onList }: {
+  created: CreatedProjectContext;
+  busy: boolean;
+  failedDocumentCount?: number;
+  onEdit: () => void;
+  onNew: () => void;
+  onList: () => void;
+}) {
+  return <div className="space-y-4 border-b border-neutral-700 bg-neutral-900/70 p-5">
+    <p className="text-xs font-semibold uppercase tracking-wide text-primary-light">Paso 3 · Creación finalizada</p>
+    <h2 className="text-xl font-semibold text-white">Proyecto guardado correctamente</h2>
+    <p className="text-base font-medium text-neutral-100">{created.project.title}</p>
+    <p className="text-sm text-neutral-300">Estado: <strong>{created.project.status === "PUBLISHED" ? "Publicado" : created.project.status === "ARCHIVED" ? "Archivado" : "Borrador"}</strong></p>
+    <p className="text-sm leading-6 text-neutral-300">Podés seguir agregando imágenes a la galería y documentos de este proyecto en las secciones siguientes. Para cambiar la imagen o el video principal, o modificar los datos generales, presioná “Continuar editando proyecto”.</p>
+    {failedDocumentCount > 0 && <p role="alert" className="rounded-lg border border-amber-700 bg-amber-950 p-3 text-sm text-amber-100">No se pudieron asociar {failedDocumentCount} documento(s) durante el guardado. Revisalos desde la edición del proyecto antes de iniciar otro.</p>}
+    <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+      <button type="button" disabled={busy} onClick={onEdit} className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-dark disabled:opacity-50">Continuar editando proyecto</button>
+      <button type="button" disabled={busy} onClick={onNew} className="rounded-lg border border-neutral-600 px-4 py-2.5 text-sm font-semibold text-neutral-100 transition hover:bg-neutral-800 disabled:opacity-50">Crear otro proyecto</button>
+      <button type="button" disabled={busy} onClick={onList} className="rounded-lg border border-neutral-600 px-4 py-2.5 text-sm font-semibold text-neutral-100 transition hover:bg-neutral-800 disabled:opacity-50">Volver al listado</button>
+    </div>
+  </div>;
+}
+
+export default function ProjectAiForm({ isAdmin, isManager = false, isEditor = false }: Props) {
+  const canPublish = isAdmin || isManager;
+  const router = useRouter();
+  const toast = useToast();
+  const { confirm, dialog } = useConfirmDialog();
+  const savingRef = React.useRef(false);
+  const generatingRef = React.useRef(false);
   const [input, setInput] = React.useState<GenerateProjectInput>(initialInput);
   const [selectedObjectiveOptions, setSelectedObjectiveOptions] = React.useState<string[]>([]);
   const [selectedTargetAudiences, setSelectedTargetAudiences] = React.useState<string[]>([]);
@@ -136,19 +170,35 @@ export default function ProjectAiForm({ isAdmin }: Props) {
   const [inputImageAssetId, setInputImageAssetId] = React.useState<string | null>(null);
   const [mainMediaType, setMainMediaType] = React.useState<MainMediaType>("IMAGE");
   const [mainYoutubeUrl, setMainYoutubeUrl] = React.useState("");
-  const [createdProject, setCreatedProject] = React.useState<Project | null>(null);
+  const [createdProject, setCreatedProject] = React.useState<CreatedProjectContext | null>(null);
+  const [lastGeneratedKey, setLastGeneratedKey] = React.useState<string | null>(null);
+  const [generatedBaseline, setGeneratedBaseline] = React.useState<GeneratedProjectDraft | null>(null);
   const [projectDocuments, setProjectDocuments] = React.useState<DraftProjectDocument[]>([]);
   const [documentForm, setDocumentForm] = React.useState<ProjectDocumentInput>(emptyProjectDocument);
   const [showDocumentForm, setShowDocumentForm] = React.useState(false);
   const [status, setStatus] = React.useState<ProjectStatus>("DRAFT");
-  const [projects, setProjects] = React.useState<Project[]>([]);
-  const [loadingList, setLoadingList] = React.useState(true);
+  const [managerBusy, setManagerBusy] = React.useState(false);
+  const [pendingManagerKeys, setPendingManagerKeys] = React.useState<Record<string, boolean>>({});
+  const [failedDocumentCount, setFailedDocumentCount] = React.useState(0);
   const [generating, setGenerating] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [uploadingMainImage, setUploadingMainImage] = React.useState(false);
   const [uploadingDocument, setUploadingDocument] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [success, setSuccess] = React.useState<string | null>(null);
+  const summaryRef = useScrollToOpenedForm(Boolean(createdProject), createdProject?.project.id ?? null);
+  const reportManagerPending = React.useCallback((key: string, pending: boolean) => {
+    setPendingManagerKeys((current) => ({ ...current, [key]: pending }));
+  }, []);
+  React.useEffect(() => {
+    if (!createdProject) { setManagerBusy(false); return; }
+    const coordinator = createdProject.coordinator;
+    const update = () => setManagerBusy(coordinator.getSnapshot().busy);
+    update();
+    return coordinator.subscribe(update);
+  }, [createdProject]);
+  React.useEffect(() => { if (error) toast(error, undefined, "error"); }, [error, toast]);
+  React.useEffect(() => { if (success) toast(success, undefined, "success"); }, [success, toast]);
 
   React.useEffect(() => {
     if (!success) return;
@@ -192,6 +242,10 @@ export default function ProjectAiForm({ isAdmin }: Props) {
   const uploadingFiles = uploadingMainImage || uploadingDocument;
   const busy = generating || saving || uploadingFiles;
   const inputImageUrl = getPublicImageUrl(input.imageUrl);
+  const generationInput = { ...input, objective: combinedObjective, targetAudience: combinedTargetAudience, imageUrl: inputImageUrl };
+  const generationKey = generationFingerprint(generationInput);
+  const managerPending = Object.values(pendingManagerKeys).some(Boolean);
+  const canRequestGeneration = canGenerateDraft(canGenerate, busy, generationKey, lastGeneratedKey);
   const draftImageUrl = getPublicImageUrl(activeDraft.imageUrl);
   const mainYoutubeVideoId = parseYouTubeVideoId(mainYoutubeUrl);
   const hasInvalidMainYoutubeUrl =
@@ -205,15 +259,8 @@ export default function ProjectAiForm({ isAdmin }: Props) {
     Boolean(documentForm.title.trim()) && (Boolean(documentForm.mediaAssetId) || Boolean(documentFileUrl)) && !hasInvalidDocumentFileUrl;
   const canSaveProject = Boolean(canSave) && !hasInvalidMainYoutubeUrl && !hasInvalidSavedProjectDocument;
 
-  React.useEffect(() => {
-    listAdminProjects()
-      .then(setProjects)
-      .catch(() => setError("No se pudo cargar la lista de proyectos."))
-      .finally(() => setLoadingList(false));
-  }, []);
-
   async function onInputImageFileChange(file?: File) {
-    if (!file) return;
+    if (!file || isEditor) return;
 
     setUploadingMainImage(true);
     setError(null);
@@ -251,7 +298,7 @@ export default function ProjectAiForm({ isAdmin }: Props) {
 
   async function onDocumentFileChange(files?: FileList | null) {
     const selectedFiles = Array.from(files ?? []);
-    if (selectedFiles.length === 0) return;
+    if (selectedFiles.length === 0 || isEditor) return;
 
     setUploadingDocument(true);
     setError(null);
@@ -296,39 +343,45 @@ export default function ProjectAiForm({ isAdmin }: Props) {
   }
 
   async function onGenerate() {
+    if (!canRequestGeneration || createdProject || generatingRef.current) return;
     if (uploadingFiles) {
       setError("Esperá a que terminen las subidas antes de generar el borrador.");
       return;
     }
 
+    if (hasManualDraftChanges(draft, generatedBaseline) && !(await confirm({
+      title: "Regenerar borrador",
+      description: "Se perderán los cambios manuales del contenido generado. ¿Querés continuar?",
+      confirmLabel: "Regenerar",
+      destructive: true,
+    }))) return;
+    generatingRef.current = true;
     setGenerating(true);
     setError(null);
     setSuccess(null);
-    setCreatedProject(null);
 
     try {
-      const generated = await generateProjectDraft({
-        ...input,
-        objective: combinedObjective,
-        targetAudience: combinedTargetAudience,
-        imageUrl: inputImageUrl,
-      });
+      const generated = await generateProjectDraft(generationInput);
       setDraft(generated);
+      setGeneratedBaseline(generated);
+      setLastGeneratedKey(generationKey);
       setSuccess("Borrador generado. Podes revisarlo y editarlo antes de guardar.");
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
+      generatingRef.current = false;
       setGenerating(false);
     }
   }
 
   async function onSave() {
-    if (!draft) return;
+    if (!draft || busy || savingRef.current || createdProject) return;
     if (uploadingFiles) {
       setError("Esperá a que terminen las subidas antes de guardar el proyecto.");
       return;
     }
 
+    savingRef.current = true;
     setSaving(true);
     setError(null);
     setSuccess(null);
@@ -340,37 +393,33 @@ export default function ProjectAiForm({ isAdmin }: Props) {
         imageAssetId: mainMediaType === "IMAGE" ? inputImageAssetId : null,
         videoUrl: mainMediaType === "YOUTUBE" ? mainYoutubeUrl.trim() || null : null,
         videoAssetId: null,
-        status: isAdmin ? status : "DRAFT",
+        status: canPublish ? status : "DRAFT",
       });
 
+      const created = createdProjectContext(saved, isEditor);
+      const versions = created.coordinator;
       let failedDocumentCount = 0;
-      for (const doc of projectDocuments) {
+      for (const [index, doc] of projectDocuments.entries()) {
         try {
-          await createProjectDocument(saved.id, {
+          await versions.run((context) => createProjectDocument(saved.id, {
             title: doc.title.trim(),
             description: doc.description?.trim() || null,
             fileUrl: doc.mediaAssetId ? doc.fileUrl.trim() : getProjectDocumentUrl(doc.fileUrl),
             mediaAssetId: doc.mediaAssetId ?? null,
             fileType: doc.fileType?.trim() || null,
             sortOrder: normalizeSortOrder(doc.sortOrder),
-          });
+          }, context));
         } catch {
-          failedDocumentCount += 1;
+          failedDocumentCount = projectDocuments.length - index;
+          break;
         }
       }
 
-      setProjects((current) => [saved, ...current]);
-      setCreatedProject(saved);
+      setCreatedProject(created);
       setDraft(null);
-      setInput(initialInput);
-      setSelectedObjectiveOptions([]);
-      setSelectedTargetAudiences([]);
-      setInputImageAssetId(null);
-      setMainMediaType("IMAGE");
-      setMainYoutubeUrl("");
-      setProjectDocuments([]);
-      setDocumentForm(emptyProjectDocument);
-      setStatus("DRAFT");
+      setGeneratedBaseline(null);
+      setLastGeneratedKey(null);
+      setFailedDocumentCount(failedDocumentCount);
       const failureParts = [];
       if (failedDocumentCount > 0) failureParts.push(`${failedDocumentCount} documento(s)`);
       if (failureParts.length > 0) {
@@ -383,12 +432,55 @@ export default function ProjectAiForm({ isAdmin }: Props) {
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
 
+  async function mayLeaveSavedProject() {
+    if (!createdProject || savingRef.current || uploadingFiles || createdProject.coordinator.getSnapshot().busy) return false;
+    if (!managerPending && failedDocumentCount === 0) return true;
+    return confirm({
+      title: "Salir del proyecto guardado",
+      description: failedDocumentCount > 0
+        ? `${failedDocumentCount} documento(s) no se pudieron asociar. Revisá el proyecto antes de salir; los datos pendientes de esta pantalla se descartarán.`
+        : "Hay datos de multimedia o documentos sin guardar. Si continuás, se descartarán esos cambios locales.",
+      confirmLabel: "Continuar",
+      destructive: true,
+    });
+  }
+
+  async function onCreateAnother() {
+    if (!(await mayLeaveSavedProject())) return;
+    setCreatedProject(null);
+    setPendingManagerKeys({});
+    setFailedDocumentCount(0);
+    setInput(initialInput);
+    setSelectedObjectiveOptions([]);
+    setSelectedTargetAudiences([]);
+    setDraft(null);
+    setGeneratedBaseline(null);
+    setLastGeneratedKey(null);
+    setInputImageAssetId(null);
+    setMainMediaType("IMAGE");
+    setMainYoutubeUrl("");
+    setProjectDocuments([]);
+    setDocumentForm(emptyProjectDocument);
+    setShowDocumentForm(false);
+    setStatus("DRAFT");
+    setError(null);
+    setSuccess(null);
+    window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  }
+
+  async function onLeaveSavedProject(href: string) {
+    if (await mayLeaveSavedProject()) router.push(href);
+  }
+
   function onCancelDraft() {
     setDraft(null);
+    setGeneratedBaseline(null);
+    setLastGeneratedKey(null);
     setStatus("DRAFT");
     setError(null);
     setSuccess("Borrador descartado. Podes ajustar el brief y generar uno nuevo.");
@@ -443,27 +535,24 @@ export default function ProjectAiForm({ isAdmin }: Props) {
   }
   return (
     <div className="space-y-5">
-      {error && <AdminErrorNotification message={error} onDismiss={() => setError(null)} />}
-      {!error && success && (
-        <div
-          className={`fixed left-1/2 top-16 z-50 flex w-fit max-w-[calc(100%-2rem)] -translate-x-1/2 items-start gap-3 rounded-xl border p-4 text-sm shadow-2xl shadow-black/40 backdrop-blur-md sm:top-4 sm:max-w-3xl ${
-            "border-green-800 bg-green-950/95 text-green-200"
-          }`}
-        >
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <p>{success}</p>
-        </div>
-      )}
-
+      {dialog}
+      <ProposalPendingChangesProvider value={reportManagerPending}>
       <section className="rounded-xl border border-neutral-800 bg-neutral-950">
-        <div className="border-b border-neutral-800 px-4 py-4">
+        {createdProject ? <div ref={summaryRef} className="scroll-mt-24"><SavedProjectSummary
+          created={createdProject}
+          busy={managerBusy || saving}
+          failedDocumentCount={failedDocumentCount}
+          onEdit={() => void onLeaveSavedProject(`/admin/proyectos/${createdProject.project.id}/editar`)}
+          onNew={() => void onCreateAnother()}
+          onList={() => void onLeaveSavedProject("/admin/proyectos")}
+        /></div> : <div className="border-b border-neutral-800 px-4 py-4">
           <p className="text-xs font-medium uppercase tracking-wide text-primary-light">
             Paso 1
           </p>
           <h2 className="text-base font-semibold text-neutral-100">Brief del proyecto</h2>
-        </div>
+        </div>}
 
-        <div className="grid gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+        {!createdProject && <div className="grid gap-6 p-5 lg:grid-cols-[minmax(0,1fr)_280px]">
           <div className="space-y-4">
             <label className="block space-y-1">
               <span className="text-xs font-medium uppercase tracking-wide text-neutral-400">
@@ -652,7 +741,7 @@ export default function ProjectAiForm({ isAdmin }: Props) {
 
             {mainMediaType === "IMAGE" && (
               <>
-                <label className="block space-y-2">
+                <label hidden={isEditor} className="block space-y-2">
                   <span className="text-xs font-medium uppercase tracking-wide text-neutral-400">
                     Imagen principal
                   </span>
@@ -735,9 +824,9 @@ export default function ProjectAiForm({ isAdmin }: Props) {
             </div>
 
           </div>
-        </div>
+        </div>}
 
-        <div className="border-t border-neutral-800 p-4">
+        <div className="mx-4 my-5 rounded-xl border border-neutral-700 bg-neutral-900/60 p-4 sm:mx-5 sm:p-5">
           <div className="mb-4">
             <p className="text-xs font-medium uppercase tracking-wide text-primary-light">
               Galeria multimedia del proyecto
@@ -746,12 +835,12 @@ export default function ProjectAiForm({ isAdmin }: Props) {
               Imagenes y videos de YouTube
             </h3>
             <p className="mt-1 text-sm text-neutral-400">
-              La imagen y el video principal se mantienen separados. Guarda el proyecto para habilitar la gestion multimedia compartida.
+              {createdProject ? `Estos medios pertenecen a «${createdProject.project.title}». La imagen y el video principal se mantienen separados.` : "La imagen y el video principal se mantienen separados. Guardá el proyecto para habilitar la galería."}
             </p>
           </div>
 
           {createdProject ? (
-            <ProjectGalleryManager projectId={createdProject.id} />
+            <CreatedProjectGallery created={createdProject} />
           ) : (
             <div className="rounded-xl border border-dashed border-neutral-700 bg-neutral-900/40 p-5 text-sm text-neutral-400">
               Guarda el proyecto generado para agregar multiples imagenes y videos de YouTube con el gestor multimedia.
@@ -759,7 +848,7 @@ export default function ProjectAiForm({ isAdmin }: Props) {
           )}
         </div>
 
-        <div className="border-t border-neutral-800 p-4">
+        <div className="mx-4 my-5 rounded-xl border border-neutral-700 bg-neutral-900/60 p-4 sm:mx-5 sm:p-5">
           <div className="mb-4">
             <p className="text-xs font-medium uppercase tracking-wide text-primary-light">
               Documentos del proyecto
@@ -768,11 +857,11 @@ export default function ProjectAiForm({ isAdmin }: Props) {
               Archivos asociados
             </h3>
             <p className="mt-1 text-sm text-neutral-400">
-              Agrega informes, fichas o materiales por archivo, URL publica o asset interno.
+              {createdProject ? `Documentos de «${createdProject.project.title}».` : "Agregá informes, fichas o materiales al proyecto que vas a guardar."}
             </p>
           </div>
 
-          <div className="space-y-4">
+          {createdProject ? <CreatedProjectDocuments created={createdProject} /> : <div className="space-y-4">
             <div className="space-y-3">
               {projectDocuments.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-neutral-700 bg-neutral-900/40 p-5 text-sm text-neutral-400">
@@ -956,7 +1045,7 @@ export default function ProjectAiForm({ isAdmin }: Props) {
                   )}
                 </label>
 
-                <label className="block space-y-2 rounded-lg border border-dashed border-neutral-700 p-3 text-sm text-neutral-300">
+                <label hidden={isEditor} className="block space-y-2 rounded-lg border border-dashed border-neutral-700 p-3 text-sm text-neutral-300">
                   <span className="inline-flex items-center gap-2 font-semibold text-neutral-100">
                     <Upload className="h-4 w-4" />
                     Seleccionar archivo
@@ -1031,10 +1120,10 @@ export default function ProjectAiForm({ isAdmin }: Props) {
               </div>
             </div>
             )}
-          </div>
+          </div>}
         </div>
 
-        <div className="flex justify-end border-t border-neutral-800 p-4">
+        {!createdProject && <div className="flex justify-end border-t border-neutral-800 p-4">
           {uploadingFiles && (
             <p className="mr-4 self-center text-xs text-primary-light">
               Esperá a que terminen las subidas para continuar.
@@ -1042,7 +1131,7 @@ export default function ProjectAiForm({ isAdmin }: Props) {
           )}
           <button
             type="button"
-            disabled={!canGenerate || busy}
+            disabled={!canRequestGeneration}
             onClick={onGenerate}
             className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-dark disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-neutral-400 sm:w-auto"
           >
@@ -1053,10 +1142,10 @@ export default function ProjectAiForm({ isAdmin }: Props) {
             )}
             Generar borrador
           </button>
-        </div>
+        </div>}
       </section>
 
-      <section className="rounded-xl border border-neutral-800 bg-neutral-950">
+      {!createdProject && <section className="rounded-xl border border-neutral-800 bg-neutral-950">
         <div className="border-b border-neutral-800 px-4 py-4">
           <p className="text-xs font-medium uppercase tracking-wide text-primary-light">
             Paso 2
@@ -1119,18 +1208,18 @@ export default function ProjectAiForm({ isAdmin }: Props) {
                 <span className="text-xs font-medium uppercase tracking-wide text-neutral-400">
                   Estado
                 </span>
-                <select
+                {isEditor ? <p className="rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100">Borrador</p> : <select
                   className={inputClass}
-                  disabled={!draft || busy || !isAdmin}
+                  disabled={!draft || busy}
                   value={status}
                   onChange={(event) => setStatus(event.target.value as ProjectStatus)}
                 >
                   <option value="DRAFT">Borrador</option>
-                  {isAdmin && <option value="PUBLISHED">Publicado</option>}
-                </select>
-                {!isAdmin && (
+                  {canPublish && <option value="PUBLISHED">Publicado</option>}
+                </select>}
+                {isEditor && (
                   <p className="text-xs text-neutral-500">
-                    Los administradores limitados crean proyectos como borrador.
+                    Un administrador podrá publicar este proyecto después de guardarlo.
                   </p>
                 )}
               </label>
@@ -1139,7 +1228,7 @@ export default function ProjectAiForm({ isAdmin }: Props) {
 
           <article className="rounded-xl border border-neutral-800 bg-neutral-900/70 p-5">
             <p className="mb-3 text-xs font-medium uppercase tracking-wide text-primary-light">
-              Preview sitio web
+              Vista previa web
             </p>
             {draftImageUrl && (
               <div className="mb-5 flex h-48 justify-center overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950">
@@ -1189,45 +1278,9 @@ export default function ProjectAiForm({ isAdmin }: Props) {
             Guardar proyecto
           </button>
         </div>
-      </section>
+      </section>}
 
-      <section className="rounded-xl border border-neutral-800 bg-neutral-950">
-        <div className="border-b border-neutral-800 px-4 py-4">
-          <h2 className="text-base font-semibold text-neutral-100">Proyectos existentes</h2>
-        </div>
-        <div className="p-4">
-          {loadingList ? (
-            <p className="text-sm text-neutral-400">Cargando proyectos...</p>
-          ) : projects.length === 0 ? (
-            <p className="text-sm text-neutral-400">Todavia no hay proyectos cargados.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-sm">
-                <thead className="text-neutral-400">
-                  <tr>
-                    <th className="px-3 py-2">Titulo</th>
-                    <th className="px-3 py-2">Slug</th>
-                    <th className="px-3 py-2">Estado</th>
-                    <th className="px-3 py-2">Imagen</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {projects.map((project) => (
-                    <tr key={project.id} className="border-t border-neutral-800">
-                      <td className="px-3 py-2 text-neutral-100">{project.title}</td>
-                      <td className="px-3 py-2 text-neutral-300">{project.slug}</td>
-                      <td className="px-3 py-2 text-neutral-300">{project.status}</td>
-                      <td className="px-3 py-2 text-neutral-400">
-                        {project.imageUrl || "-"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      </section>
+      </ProposalPendingChangesProvider>
     </div>
   );
 }

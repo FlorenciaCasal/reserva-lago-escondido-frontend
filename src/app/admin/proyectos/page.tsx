@@ -7,9 +7,9 @@ export const metadata = {
 };
 
 export default async function AdminProjectsPage() {
-  const { isAdmin, isAdminLimit } = await getAuthInfo();
+  const { isAdmin, isAdminLimit, isEditor } = await getAuthInfo();
 
-  if (!isAdmin && !isAdminLimit) {
+  if (!isAdmin && !isAdminLimit && !isEditor) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-8">
         <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-6">
@@ -25,5 +25,5 @@ export default async function AdminProjectsPage() {
     );
   }
 
-  return <ProjectAdminList />;
+  return <ProjectAdminList isEditor={isEditor} />;
 }

@@ -27,6 +27,12 @@ export type Project = {
   archivedAt?: string | null;
   createdAt?: string;
   updatedAt?: string;
+  editorialRevision?: number;
+  pendingEditorialProposal?: boolean;
+  createdById?: string | null;
+  createdByName?: string | null;
+  updatedById?: string | null;
+  updatedByName?: string | null;
   gallery?: MediaGalleryItem[];
   documents?: ProjectDocument[];
 };
@@ -124,6 +130,9 @@ export type CreateProjectInput = GeneratedProjectDraft & {
   status: ProjectStatus;
 };
 
+/** Public Project responses do not include the administrative revision. */
+export type AdminProject = Project & { editorialRevision: number };
+
 export type UpdateProjectInput = {
   title: string;
   summary: string;
@@ -133,8 +142,11 @@ export type UpdateProjectInput = {
   imageUrl?: string | null;
   videoAssetId?: string | null;
   videoUrl?: string | null;
+  removeImage?: boolean;
+  removeVideo?: boolean;
   featured?: boolean;
   status?: ProjectStatus;
+  expectedRevision: number;
 };
 
 export type ProjectAdvanceInput = {
@@ -145,6 +157,8 @@ export type ProjectAdvanceInput = {
   imageAssetId?: string | null;
   videoUrl?: string | null;
   videoAssetId?: string | null;
+  removeImage?: boolean;
+  removeVideo?: boolean;
 };
 
 export type GenerateProjectAdvanceInput = {

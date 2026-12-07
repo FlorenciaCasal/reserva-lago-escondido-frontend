@@ -1,11 +1,20 @@
 "use client";
 
+import { requireEditorialVersion } from "@/lib/editorial-http";
+
 import React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Archive, Eye, MoreVertical, Pencil, Plus, Trash2 } from "lucide-react";
 import { archiveNews, deleteNewsPermanently, listAdminNews, newsDate, newsDisplayDate, publishNews } from "@/services/news";
+import { listEditorialProposals, startEditorialProposal } from "@/services/editorialProposals";
+import { listingEditAction, listingMutationError, pendingProposalFor } from "@/lib/editorial-listing";
 import TruncatedTitle from "@/components/admin/TruncatedTitle";
+import ActionIconButton from "@/components/admin/ActionIconButton";
+import { useConfirmDialog } from "@/components/admin/ConfirmDialog";
+import { formatAdminDateTime } from "@/lib/admin-date-time";
 import type { News, NewsStatus } from "@/types/news";
+import type { EditorialProposal } from "@/types/editorial";
 
 function statusLabel(status: NewsStatus) {
   if (status === "PUBLISHED") return "Publicado";
@@ -20,13 +29,18 @@ function statusClass(status: NewsStatus) {
 }
 
 function fmtDate(value?: string | null) {
+  if (value && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return formatAdminDateTime(value);
   const date = newsDate(value);
   if (!date) return "-";
   return date.toLocaleDateString("es-AR");
 }
 
-export default function NewsAdminList() {
+export default function NewsAdminList({ isEditor = false }: { isEditor?: boolean }) {
+  const router = useRouter();
+  const { confirm, dialog } = useConfirmDialog();
+  const mutationRef = React.useRef(false);
   const [news, setNews] = React.useState<News[]>([]);
+  const [proposals, setProposals] = React.useState<EditorialProposal[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [savingId, setSavingId] = React.useState<string | null>(null);
   const [openMenuId, setOpenMenuId] = React.useState<string | null>(null);
@@ -34,9 +48,40 @@ export default function NewsAdminList() {
   const [status, setStatus] = React.useState<NewsStatus | "ALL">("ALL");
   const [error, setError] = React.useState<string | null>(null);
 
+  async function editNews(item: News) {
+    if (mutationRef.current) return;
+    const ownProposal = pendingProposalFor(proposals, "NEWS", item.id);
+    const action = listingEditAction(isEditor, item.status, !!item.pendingEditorialProposal || !!ownProposal, ownProposal?.id);
+    if (action === "blocked") { setError("No podés modificar esta novedad hasta que se resuelva la propuesta editorial."); return; }
+    if (action === "propose" && !await confirm({ title: "Iniciar propuesta de cambios", description: "La novedad original quedará bloqueada hasta que la propuesta se apruebe, descarte o retire.", confirmLabel: "Iniciar propuesta", destructive: false })) return;
+    mutationRef.current = true;
+    setSavingId(item.id);
+    setError(null);
+    try {
+      if (action === "resume" && ownProposal) {
+        router.push(`/admin/propuestas/${ownProposal.id}`);
+      } else if (action === "propose") {
+        const proposal = await startEditorialProposal("NEWS", item.id);
+        router.push(`/admin/propuestas/${proposal.id}`);
+      } else if (action === "consult") {
+        router.push(`/admin/novedades/${item.id}/consultar`);
+      } else {
+        router.push(`/admin/novedades/${item.id}/editar`);
+      }
+    } catch (err) {
+      setError(listingMutationError(err, "novedad", "No se pudo iniciar la edición."));
+    } finally {
+      mutationRef.current = false;
+      setSavingId(null);
+    }
+  }
+
   React.useEffect(() => {
-    listAdminNews()
-      .then(setNews)
+    Promise.all([listAdminNews(), listEditorialProposals({ status: "PENDING", type: "NEWS" })])
+      .then(([contents, pending]) => {
+        if (contents.some((item) => typeof item.pendingEditorialProposal !== "boolean")) throw new Error("Actualizá el backend local para consultar los bloqueos editoriales.");
+        setNews(contents); setProposals(pending);
+      })
       .catch(() => setError("No se pudieron cargar las novedades."))
       .finally(() => setLoading(false));
   }, []);
@@ -53,6 +98,7 @@ export default function NewsAdminList() {
   });
 
   async function runAction(item: News, action: "publish" | "archive") {
+    if (item.pendingEditorialProposal) { setError("No podés modificar esta novedad hasta que se resuelva la propuesta editorial."); return; }
     if (action === "archive" && !window.confirm("Archivar esta novedad? No se mostrara publicamente.")) {
       return;
     }
@@ -61,17 +107,18 @@ export default function NewsAdminList() {
     setError(null);
 
     try {
-      const updated = action === "publish" ? await publishNews(item.id) : await archiveNews(item.id);
+      const updated = action === "publish" ? await publishNews(item.id, { expectedRevision: requireEditorialVersion(item.editorialRevision) }) : await archiveNews(item.id, { expectedRevision: requireEditorialVersion(item.editorialRevision) });
       setNews((current) => current.map((entry) => (entry.id === updated.id ? updated : entry)));
       setOpenMenuId(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo actualizar la novedad.");
+      setError(listingMutationError(err, "novedad", "No se pudo actualizar la novedad."));
     } finally {
       setSavingId(null);
     }
   }
 
   async function deletePermanently(item: News) {
+    if (item.pendingEditorialProposal) { setError("No podés modificar esta novedad hasta que se resuelva la propuesta editorial."); return; }
     const confirmed = window.confirm(
       "Eliminar definitivamente esta novedad? Esta acción no se puede deshacer y solo esta disponible para novedades archivadas."
     );
@@ -81,11 +128,11 @@ export default function NewsAdminList() {
     setError(null);
 
     try {
-      await deleteNewsPermanently(item.id);
+      await deleteNewsPermanently(item.id, { expectedRevision: requireEditorialVersion(item.editorialRevision) });
       setNews((current) => current.filter((entry) => entry.id !== item.id));
       setOpenMenuId(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo eliminar la novedad.");
+      setError(listingMutationError(err, "novedad", "No se pudo eliminar la novedad."));
     } finally {
       setSavingId(null);
     }
@@ -93,6 +140,7 @@ export default function NewsAdminList() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 px-2 py-4 sm:px-4">
+      {dialog}
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs font-medium uppercase tracking-wide text-primary-light">
@@ -102,7 +150,7 @@ export default function NewsAdminList() {
             Novedades
           </h1>
           <p className="mt-2 text-sm text-neutral-400">
-            Gestiona publicaciones, imagen principal, galería y estado editorial.
+            {isEditor ? "Consultá novedades publicadas y gestioná tus borradores y propuestas de cambios." : "Gestiona publicaciones, imagen principal, galería y estado editorial."}
           </p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row">
@@ -137,6 +185,17 @@ export default function NewsAdminList() {
         </div>
       </section>
 
+      {error && <button type="button" disabled={savingId !== null} className="rounded-lg border border-amber-800 px-3 py-2 text-sm text-amber-100" onClick={async () => {
+        if (mutationRef.current) return;
+        mutationRef.current = true; setLoading(true);
+        try {
+          const [contents, pending] = await Promise.all([listAdminNews(), listEditorialProposals({ status: "PENDING", type: "NEWS" })]);
+          if (contents.some((item) => typeof item.pendingEditorialProposal !== "boolean")) throw new Error("Actualizá el backend local para consultar los bloqueos editoriales.");
+          setNews(contents); setProposals(pending); setError(null);
+        }
+        catch (error) { setError(listingMutationError(error, "novedad", "No se pudo actualizar el listado.")); }
+        finally { mutationRef.current = false; setLoading(false); }
+      }}>Actualizar listado</button>}
       {error && (
         <div className="fixed left-1/2 top-16 z-50 w-fit max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-xl border border-red-800 bg-red-950/95 p-4 text-sm text-red-200 shadow-2xl shadow-black/40 backdrop-blur-md sm:top-4 sm:max-w-3xl">
           {error}
@@ -154,6 +213,9 @@ export default function NewsAdminList() {
             {filtered.map((item) => {
               const busy = savingId === item.id;
               const menuOpen = openMenuId === item.id;
+              const pending = pendingProposalFor(proposals, "NEWS", item.id);
+              const locked = !!item.pendingEditorialProposal || !!pending;
+              const editAction = listingEditAction(isEditor, item.status, locked, pending?.id);
               return (
                 <article key={item.id} className="relative p-3">
                   <div className="flex min-w-0 gap-3 pr-11">
@@ -164,7 +226,9 @@ export default function NewsAdminList() {
                       <div className="h-14 w-14 shrink-0 rounded-md bg-neutral-800" />
                     )}
                     <div className="min-w-0 flex-1">
-                      <TruncatedTitle className="font-semibold text-neutral-100">{item.title}</TruncatedTitle>
+                      <Link href={`/admin/novedades/${item.id}/consultar`} className="block min-w-0 text-neutral-100 transition hover:text-primary-light hover:underline focus-visible:underline"><TruncatedTitle className="font-semibold">{item.title}</TruncatedTitle></Link>
+                      {locked && <p className="mt-1 text-xs font-medium text-amber-200">Propuesta editorial pendiente</p>}
+                      {pending && <Link href={`/admin/propuestas/${pending.id}`} className="text-xs font-semibold text-primary-light underline underline-offset-2 hover:text-yellow focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-light">Ver propuesta</Link>}
                       <p className="mt-1 max-h-[36px] overflow-hidden text-xs leading-[18px] text-neutral-400 [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2]">
                         {item.summary}
                       </p>
@@ -181,21 +245,21 @@ export default function NewsAdminList() {
                     onClick={() => setOpenMenuId(menuOpen ? null : item.id)}
                     className="absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-700 text-neutral-200 hover:bg-neutral-800"
                     aria-label="Abrir acciones"
+                    title="Abrir acciones"
                     aria-expanded={menuOpen}
                   >
                     <MoreVertical className="h-4 w-4" aria-hidden="true" />
                   </button>
                   {menuOpen && (
                     <div className="absolute right-3 top-12 z-20 w-56 overflow-hidden rounded-lg border border-neutral-700 bg-neutral-950 shadow-2xl shadow-black/50">
-                      <Link
-                        href={`/admin/novedades/${item.id}/editar`}
-                        className="block px-3 py-2 text-sm text-neutral-100 hover:bg-neutral-800"
-                      >
-                        Editar
-                      </Link>
+                      <button type="button" disabled={busy || editAction === "blocked"} onClick={() => editNews(item)} className="block w-full px-3 py-2 text-left text-sm text-neutral-100 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-40">
+                        {editAction === "propose" ? "Proponer cambios" : editAction === "resume" ? "Retomar propuesta" : editAction === "consult" ? "Consultar" : "Editar"}
+                      </button>
+                      {editAction === "blocked" && <p className="px-3 pb-2 text-xs text-amber-200">Propuesta editorial pendiente.</p>}
+                      {!isEditor && <>
                       <button
                         type="button"
-                        disabled={busy || item.status === "PUBLISHED"}
+                        disabled={busy || locked || item.status === "PUBLISHED"}
                         onClick={() => runAction(item, "publish")}
                         className="block w-full px-3 py-2 text-left text-sm text-neutral-100 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-40"
                       >
@@ -203,7 +267,7 @@ export default function NewsAdminList() {
                       </button>
                       <button
                         type="button"
-                        disabled={busy || item.status === "ARCHIVED"}
+                        disabled={busy || locked || item.status === "ARCHIVED"}
                         onClick={() => runAction(item, "archive")}
                         className="block w-full px-3 py-2 text-left text-sm text-red-200 hover:bg-red-950/50 disabled:cursor-not-allowed disabled:opacity-40"
                       >
@@ -212,13 +276,13 @@ export default function NewsAdminList() {
                       {item.status === "ARCHIVED" && (
                         <button
                           type="button"
-                          disabled={busy}
+                          disabled={busy || locked}
                           onClick={() => deletePermanently(item)}
                           className="block w-full px-3 py-2 text-left text-sm font-semibold text-red-100 hover:bg-red-950/70 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           Eliminar definitivamente
                         </button>
-                      )}
+                      )}</>}
                     </div>
                   )}
                 </article>
@@ -238,6 +302,9 @@ export default function NewsAdminList() {
               <tbody>
                 {filtered.map((item) => {
                   const busy = savingId === item.id;
+                  const pending = pendingProposalFor(proposals, "NEWS", item.id);
+                  const locked = !!item.pendingEditorialProposal || !!pending;
+                  const editAction = listingEditAction(isEditor, item.status, locked, pending?.id);
                   return (
                     <tr key={item.id} className="border-b border-neutral-800 last:border-0">
                       <td className="px-3 py-3 sm:px-4">
@@ -249,7 +316,9 @@ export default function NewsAdminList() {
                             <div className="h-12 w-12 shrink-0 rounded-md bg-neutral-800" />
                           )}
                           <div className="min-w-0">
-                            <TruncatedTitle className="font-semibold text-neutral-100">{item.title}</TruncatedTitle>
+                            <Link href={`/admin/novedades/${item.id}/consultar`} className="block min-w-0 text-neutral-100 transition hover:text-primary-light hover:underline focus-visible:underline"><TruncatedTitle className="font-semibold">{item.title}</TruncatedTitle></Link>
+                            {locked && <p className="mt-1 text-xs font-medium text-amber-200">Propuesta editorial pendiente</p>}
+                            {pending && <Link href={`/admin/propuestas/${pending.id}`} className="text-xs font-semibold text-primary-light underline underline-offset-2 hover:text-yellow focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-light">Ver propuesta</Link>}
                             <p className="max-h-9 overflow-hidden text-xs leading-[18px] text-neutral-400 [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2]">{item.summary}</p>
                           </div>
                         </div>
@@ -262,39 +331,39 @@ export default function NewsAdminList() {
                       <td className="px-3 py-3 text-neutral-300 sm:px-4">{fmtDate(newsDisplayDate(item))}</td>
                       <td className="px-3 py-3 sm:px-4">
                         <div className="flex justify-end gap-1.5 sm:gap-2">
-                          <Link
-                            href={`/admin/novedades/${item.id}/editar`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-700 text-neutral-200 hover:bg-neutral-800"
-                            aria-label="Editar"
-                          >
+                          <ActionIconButton disabled={busy || editAction === "blocked"} disabledReason={editAction === "blocked" ? "Propuesta editorial pendiente" : undefined} onClick={() => editNews(item)} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-700 text-neutral-200 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-40" label={editAction === "propose" ? "Proponer cambios" : editAction === "resume" ? "Retomar propuesta" : editAction === "consult" ? "Consultar" : "Editar"}>
                             <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                          </Link>
-                          <button
-                            disabled={busy || item.status === "PUBLISHED"}
+                          </ActionIconButton>
+                          {!isEditor && <>
+                          <ActionIconButton
+                            disabled={busy || locked || item.status === "PUBLISHED"}
+                            disabledReason={locked ? "Propuesta editorial pendiente" : item.status === "PUBLISHED" ? "Novedad ya publicada" : undefined}
                             onClick={() => runAction(item, "publish")}
                             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-700 text-neutral-200 hover:bg-neutral-800 disabled:opacity-40"
-                            aria-label="Publicar"
+                            label="Publicar"
                           >
                             <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                          <button
-                            disabled={busy || item.status === "ARCHIVED"}
+                          </ActionIconButton>
+                          <ActionIconButton
+                            disabled={busy || locked || item.status === "ARCHIVED"}
+                            disabledReason={locked ? "Propuesta editorial pendiente" : item.status === "ARCHIVED" ? "Novedad ya archivada" : undefined}
                             onClick={() => runAction(item, "archive")}
                             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-900/70 text-red-200 hover:bg-red-950/50 disabled:opacity-40"
-                            aria-label="Archivar"
+                            label="Archivar"
                           >
                             <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
+                          </ActionIconButton>
                           {item.status === "ARCHIVED" && (
-                            <button
-                              disabled={busy}
+                            <ActionIconButton
+                              disabled={busy || locked}
+                              disabledReason={locked ? "Propuesta editorial pendiente" : undefined}
                               onClick={() => deletePermanently(item)}
                               className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-600 bg-red-950/40 text-red-100 hover:bg-red-900/60 disabled:opacity-40"
-                              aria-label="Eliminar definitivamente"
+                              label="Eliminar definitivamente"
                             >
                               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            </button>
-                          )}
+                            </ActionIconButton>
+                          )}</>}
                         </div>
                       </td>
                     </tr>

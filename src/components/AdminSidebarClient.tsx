@@ -1,15 +1,35 @@
 "use client";
 import React from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { dismissRestrictedAccess } from "@/lib/access-notice";
+
+function AccessNotice() {
+    const router = useRouter();
+    const pathname = usePathname();
+    const params = useSearchParams();
+    const search = params.toString();
+    const [dismissed, setDismissed] = React.useState(false);
+    React.useEffect(() => setDismissed(false), [pathname, search]);
+    if (params.get("acceso") !== "restringido" || dismissed) return null;
+    return <div role="status" className="mx-2 mt-4 flex flex-col gap-3 rounded-xl border border-amber-800 bg-neutral-950 p-4 text-sm text-amber-100 sm:flex-row sm:items-center sm:justify-between">
+        <span>No tenés permiso para acceder a esa sección. Te llevamos a una sección disponible para tu rol.</span>
+        <button type="button" className="self-end rounded-lg border border-amber-700 px-3 py-1.5 hover:bg-neutral-800 sm:shrink-0" onClick={() => {
+            setDismissed(true);
+            router.replace(dismissRestrictedAccess(pathname, search), { scroll: false });
+        }}>Aceptar</button>
+    </div>;
+}
 
 export default function AdminSidebarClient({
     isAdmin,
     isAdminLimit,
+    isEditor,
     children,
 }: {
     isAdmin: boolean;
     isAdminLimit: boolean;
+    isEditor: boolean;
     children: React.ReactNode;
 }) {
     const [open, setOpen] = React.useState(false);
@@ -35,8 +55,8 @@ export default function AdminSidebarClient({
         return () => window.removeEventListener("keydown", onKey);
     }, []);
 
-    const canManageProjects = isAdmin || isAdminLimit;
-    const canManageNews = isAdmin || isAdminLimit;
+    const canManageProjects = isAdmin || isAdminLimit || isEditor;
+    const canManageNews = isAdmin || isAdminLimit || isEditor;
     const canManagePreserve = isAdmin || isAdminLimit;
     const canManageHome = isAdmin || isAdminLimit;
     const isNewsPath = pathname === "/admin/novedades" || pathname.startsWith("/admin/novedades/") || pathname === "/admin/novedades-ia";
@@ -73,15 +93,15 @@ export default function AdminSidebarClient({
                         <h1 className="text-base font-medium">Secciones</h1>
                         <div className="h-12 flex items-center gap-x-6  ml-auto">
 
-                            <Link href="/admin/reservas"
+                            {!isEditor && <Link href="/admin/reservas"
                                 className={`px-3 py-2 rounded-lg text-sm hover:bg-neutral-800 ${pathname === "/admin/reservas" ? "bg-neutral-800 text-white" : "text-neutral-300"}`}>
                                 Reservas
-                            </Link>
+                            </Link>}
 
-                            <Link href="/admin/calendario"
+                            {!isEditor && <Link href="/admin/calendario"
                                 className={`px-3 py-2 rounded-lg text-sm hover:bg-neutral-800 ${pathname === "/admin/calendario" ? "bg-neutral-800 text-white" : "text-neutral-300"}`}>
                                 Calendario
-                            </Link>
+                            </Link>}
                             {isAdmin && (
                                 <Link href="/admin/usuarios"
                                     className={`px-3 py-2 rounded-lg text-sm hover:bg-neutral-800 ${pathname === "/admin/usuarios" ? "bg-neutral-800 text-white" : "text-neutral-300"}`}>
@@ -100,13 +120,19 @@ export default function AdminSidebarClient({
                                     Novedades
                                 </Link>
                             )}
-                            {canManageHome && (
+                            {(isAdmin || isAdminLimit || isEditor) && (
+                                <Link href="/admin/propuestas"
+                                    className={`px-3 py-2 rounded-lg text-sm hover:bg-neutral-800 ${pathname.startsWith("/admin/propuestas") ? "bg-neutral-800 text-white" : "text-neutral-300"}`}>
+                                    Propuestas
+                                </Link>
+                            )}
+                            {!isEditor && canManageHome && (
                                 <Link href="/admin/home"
                                     className={`px-3 py-2 rounded-lg text-sm hover:bg-neutral-800 ${pathname === "/admin/home" ? "bg-neutral-800 text-white" : "text-neutral-300"}`}>
                                     Home
                                 </Link>
                             )}
-                            {canManagePreserve && (
+                            {!isEditor && canManagePreserve && (
                                 <Link href="/admin/preservar"
                                     className={`px-3 py-2 rounded-lg text-sm hover:bg-neutral-800 ${isPreservePath ? "bg-neutral-800 text-white" : "text-neutral-300"}`}>
                                     Conservar
@@ -117,6 +143,7 @@ export default function AdminSidebarClient({
                     </div>
                     {/* <main className="col-span-12 px-4 min-w-0"> */}
                     <main className="col-span-12 px-0 md:px-2 min-w-0">
+                        <React.Suspense fallback={null}><AccessNotice /></React.Suspense>
                         {children}
                     </main>
                 </div>
@@ -148,27 +175,27 @@ export default function AdminSidebarClient({
 
                     <nav>
                         <ul className="space-y-1 text-neutral-200 text-sm">
-                            <li>
+                            {!isEditor && <li>
                                 <Link
                                     href="/admin/reservas"
                                     className={`block rounded-xl px-3 py-2 hover:bg-neutral-800 ${pathname === "/admin/reservas" ? "bg-neutral-900" : ""}`}
                                 >
                                     Reservas
                                 </Link>
-                            </li>
+                            </li>}
 
-                            <li>
+                            {!isEditor && <li>
                                 <Link
                                     href="/admin/calendario"
                                     className={`block rounded-xl px-3 py-2 hover:bg-neutral-800 ${pathname === "/admin/calendario" ? "bg-neutral-900" : ""}`}
                                 >
                                     Calendario
                                 </Link>
-                            </li>
+                            </li>}
 
                             <li>
                                 <Link
-                                    href="/admin"
+                                    href={isEditor ? "/admin/novedades" : "/admin"}
                                     className={`block rounded-xl px-3 py-2 hover:bg-neutral-800 ${pathname === "/admin" ? "bg-neutral-900" : ""}`}
                                 >
                                     Panel de Administración
@@ -205,7 +232,14 @@ export default function AdminSidebarClient({
                                     </Link>
                                 </li>
                             )}
-                            {canManageHome && (
+                            {(isAdmin || isAdminLimit || isEditor) && (
+                                <li>
+                                    <Link href="/admin/propuestas" className={`block rounded-xl px-3 py-2 hover:bg-neutral-800 ${pathname.startsWith("/admin/propuestas") ? "bg-neutral-900" : ""}`}>
+                                        Propuestas
+                                    </Link>
+                                </li>
+                            )}
+                            {!isEditor && canManageHome && (
                                 <li>
                                     <Link
                                         href="/admin/home"
@@ -215,7 +249,7 @@ export default function AdminSidebarClient({
                                     </Link>
                                 </li>
                             )}
-                            {canManagePreserve && (
+                            {!isEditor && canManagePreserve && (
                                 <li>
                                     <Link
                                         href="/admin/preservar"

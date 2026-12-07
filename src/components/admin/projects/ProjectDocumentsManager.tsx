@@ -1,14 +1,12 @@
 "use client";
 
 import React from "react";
+import { useScrollToOpenedForm } from "@/components/admin/useScrollToOpenedForm";
+import { editorialErrorMessage } from "@/lib/editorial-http";
+import { useToast } from "@/components/ui/Toast";
+import { useProposalPendingChanges } from "@/components/admin/ProposalPendingChanges";
 import { ArrowDown, ArrowUp, ExternalLink, FileText, Pencil, Plus, Save, Trash2, Upload, X } from "lucide-react";
-import {
-  createProjectDocument,
-  deleteProjectDocument,
-  listAdminProjectDocuments,
-  updateProjectDocument,
-  uploadProjectDocument,
-} from "@/services/projects";
+import { useEditorialManagers } from "@/components/admin/EditorialManagersContext";
 import type { ProjectDocument, ProjectDocumentInput } from "@/types/project";
 
 const inputClass =
@@ -54,16 +52,23 @@ function fileTypeFromContentType(contentType: string) {
   return "";
 }
 
-export default function ProjectDocumentsManager({ projectId }: { projectId: string }) {
+export default function ProjectDocumentsManager({ projectId, readOnly = false }: { projectId: string; readOnly?: boolean }) {
+  const toast = useToast();
+  const persistence = useEditorialManagers();
+  const listAdminProjectDocuments = React.useCallback(() => persistence.listDocuments(), [persistence]);
+  const deleteProjectDocument = (_id: string, id: string) => persistence.removeDocument(id);
   const [documents, setDocuments] = React.useState<ProjectDocument[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [uploading, setUploading] = React.useState(false);
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [showForm, setShowForm] = React.useState(false);
+  const formRef = useScrollToOpenedForm(Boolean(showForm || editingId), editingId ?? (showForm ? "new" : null));
   const [form, setForm] = React.useState<ProjectDocumentInput>(emptyForm);
   const [error, setError] = React.useState<string | null>(null);
   const [success, setSuccess] = React.useState<string | null>(null);
+  React.useEffect(() => { if (error) toast(error, undefined, "error"); }, [error, toast]);
+  React.useEffect(() => { if (success) toast(success, undefined, "success"); }, [success, toast]);
 
   React.useEffect(() => {
     if (!success) return;
@@ -73,14 +78,21 @@ export default function ProjectDocumentsManager({ projectId }: { projectId: stri
   }, [success]);
 
   React.useEffect(() => {
-    listAdminProjectDocuments(projectId)
+    listAdminProjectDocuments()
       .then(setDocuments)
       .catch(() => setError("No se pudieron cargar los documentos del proyecto."))
       .finally(() => setLoading(false));
-  }, [projectId]);
+  }, [projectId, listAdminProjectDocuments]);
 
   const invalidFileUrl = isInvalidFileUrl(form.fileUrl);
   const canSave = form.title.trim() && (form.mediaAssetId || form.fileUrl.trim()) && !invalidFileUrl;
+  const savedDocument = editingId ? documents.find((item) => item.id === editingId) : null;
+  const documentFormChanged = savedDocument ? (
+    form.title !== savedDocument.title || (form.description ?? "") !== (savedDocument.description ?? "")
+    || form.fileUrl !== savedDocument.fileUrl || (form.mediaAssetId ?? null) !== (savedDocument.mediaAssetId ?? null)
+    || (form.fileType ?? "") !== (savedDocument.fileType ?? "") || form.sortOrder !== savedDocument.sortOrder
+  ) : Boolean(showForm && (form.title || form.description || form.fileUrl || form.mediaAssetId || form.fileType));
+  useProposalPendingChanges(Boolean(documentFormChanged));
 
   function sortedDocuments(items: ProjectDocument[]) {
     return [...items].sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt?.localeCompare(b.createdAt ?? "") || 0);
@@ -123,8 +135,9 @@ export default function ProjectDocumentsManager({ projectId }: { projectId: stri
     setError(null);
     setSuccess(null);
     try {
+      await persistence.batch(async (scope) => {
       if (editingId) {
-        const uploaded = await uploadProjectDocument(selectedFiles[0]);
+        const uploaded = await scope.upload(selectedFiles[0], "DOCUMENT");
         setForm((current) => ({
           ...current,
           fileUrl: uploaded.url,
@@ -139,8 +152,8 @@ export default function ProjectDocumentsManager({ projectId }: { projectId: stri
       const createdDocuments: ProjectDocument[] = [];
       const startOrder = sortedDocuments(documents).length;
       for (const [index, file] of selectedFiles.entries()) {
-        const uploaded = await uploadProjectDocument(file);
-        const created = await createProjectDocument(projectId, {
+        const uploaded = await scope.upload(file, "DOCUMENT");
+        const created = await scope.saveDocument({
           title: uploaded.originalFilename.replace(/\.[^.]+$/, ""),
           description: null,
           fileUrl: uploaded.url,
@@ -149,13 +162,15 @@ export default function ProjectDocumentsManager({ projectId }: { projectId: stri
           sortOrder: startOrder + index,
         });
         createdDocuments.push(created);
+        setDocuments((current) => sortedDocuments([...current, created]));
       }
 
-      setDocuments((current) => sortedDocuments([...current, ...createdDocuments]));
+
       setShowForm(false);
       setSuccess(`${createdDocuments.length} documento(s) agregado(s) correctamente.`);
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo subir el documento.");
+      setError(editorialErrorMessage(err, "No se pudo subir el documento."));
     } finally {
       setUploading(false);
     }
@@ -179,17 +194,17 @@ export default function ProjectDocumentsManager({ projectId }: { projectId: stri
 
     try {
       if (editingId) {
-        const updated = await updateProjectDocument(projectId, editingId, payload);
+        const updated = await persistence.batch((scope) => scope.saveDocument(payload, editingId));
         setDocuments((current) => sortedDocuments(current.map((item) => (item.id === updated.id ? updated : item))));
         setSuccess("Documento actualizado correctamente.");
       } else {
-        const created = await createProjectDocument(projectId, payload);
+        const created = await persistence.batch((scope) => scope.saveDocument(payload));
         setDocuments((current) => sortedDocuments([...current, created]));
         setSuccess("Documento agregado correctamente.");
       }
       resetForm();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo guardar el documento.");
+      setError(editorialErrorMessage(err, "No se pudo guardar el documento."));
     } finally {
       setSaving(false);
     }
@@ -208,7 +223,7 @@ export default function ProjectDocumentsManager({ projectId }: { projectId: stri
       if (editingId === documentId) resetForm();
       setSuccess("Documento eliminado correctamente.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo eliminar el documento.");
+      setError(editorialErrorMessage(err, "No se pudo eliminar el documento."));
     } finally {
       setSaving(false);
     }
@@ -228,28 +243,31 @@ export default function ProjectDocumentsManager({ projectId }: { projectId: stri
     setSuccess(null);
 
     try {
-      const updatedFirst = await updateProjectDocument(projectId, first.id, {
+      await persistence.batch(async (scope) => {
+      const updatedFirst = await scope.saveDocument({
         title: first.title,
         description: first.description,
         fileUrl: first.fileUrl,
         mediaAssetId: first.mediaAssetId ?? null,
         fileType: first.fileType,
         sortOrder: second.sortOrder,
-      });
-      const updatedSecond = await updateProjectDocument(projectId, second.id, {
+      }, first.id);
+      setDocuments((items) => sortedDocuments(items.map((item) => item.id === updatedFirst.id ? updatedFirst : item)));
+      const updatedSecond = await scope.saveDocument({
         title: second.title,
         description: second.description,
         fileUrl: second.fileUrl,
         mediaAssetId: second.mediaAssetId ?? null,
         fileType: second.fileType,
         sortOrder: first.sortOrder,
-      });
+      }, second.id);
 
       setDocuments((items) =>
         sortedDocuments(items.map((item) => (item.id === updatedFirst.id ? updatedFirst : item.id === updatedSecond.id ? updatedSecond : item)))
       );
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo reordenar documentos.");
+      setError(editorialErrorMessage(err, "No se pudo reordenar documentos."));
     } finally {
       setSaving(false);
     }
@@ -260,15 +278,9 @@ export default function ProjectDocumentsManager({ projectId }: { projectId: stri
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h2 className="text-lg font-semibold text-white">Documentos del proyecto</h2>
-          <p className="mt-1 text-sm text-neutral-400">Administra fichas, informes o materiales vinculados mediante archivo, URL o asset interno.</p>
+          <p className="mt-1 text-sm text-neutral-400">{readOnly ? "Fichas, informes y materiales vinculados al proyecto." : "Administra fichas, informes o materiales vinculados mediante archivo, URL o asset interno."}</p>
         </div>
       </div>
-
-      {(error || success) && (
-        <div className={`fixed left-1/2 top-16 z-50 w-fit max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-xl border p-4 text-sm shadow-2xl shadow-black/40 backdrop-blur-md sm:top-4 sm:max-w-3xl ${error ? "border-red-800 bg-red-950/95 text-red-200" : "border-green-800 bg-green-950/95 text-green-200"}`}>
-          {error || success}
-        </div>
-      )}
 
       <div className="mt-5 space-y-4">
         <div className="space-y-4">
@@ -289,20 +301,20 @@ export default function ProjectDocumentsManager({ projectId }: { projectId: stri
                     {document.description && <p className="mt-2 text-sm leading-6 text-neutral-300">{document.description}</p>}
                     <a href={document.fileUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex max-w-full items-center gap-2 truncate text-sm text-primary-light hover:underline">
                       <ExternalLink className="h-4 w-4 shrink-0" />
-                      <span className="truncate">{document.fileUrl}</span>
+                      <span className="truncate">Abrir documento</span>
                     </a>
                   </div>
-                  <div className="flex shrink-0 flex-wrap gap-2">
+                  {!readOnly && <div className="flex shrink-0 flex-wrap gap-2">
                     <button type="button" disabled={saving || index === 0} onClick={() => moveDocument(document, -1)} className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-neutral-700 text-neutral-200 hover:bg-neutral-800 disabled:opacity-40" aria-label="Subir documento"><ArrowUp className="h-4 w-4" /></button>
                     <button type="button" disabled={saving || index === documents.length - 1} onClick={() => moveDocument(document, 1)} className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-neutral-700 text-neutral-200 hover:bg-neutral-800 disabled:opacity-40" aria-label="Bajar documento"><ArrowDown className="h-4 w-4" /></button>
                     <button type="button" onClick={() => startEdit(document)} className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-neutral-700 text-neutral-200 hover:bg-neutral-800" aria-label="Editar documento"><Pencil className="h-4 w-4" /></button>
                     <button type="button" disabled={saving} onClick={() => onDelete(document.id)} className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-red-900/70 text-red-200 hover:bg-red-950/50 disabled:opacity-40" aria-label="Eliminar documento"><Trash2 className="h-4 w-4" /></button>
-                  </div>
+                  </div>}
                 </div>
               </article>
             ))
           )}
-          {!loading && !editingId && (
+          {!readOnly && !loading && !editingId && (
             <button
               type="button"
               onClick={openAddForm}
@@ -316,8 +328,8 @@ export default function ProjectDocumentsManager({ projectId }: { projectId: stri
           )}
         </div>
 
-        {(showForm || editingId) && (
-        <div className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
+        {!readOnly && (showForm || editingId) && (
+        <div ref={formRef} className="scroll-mt-24 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
           <div className="flex items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-semibold uppercase tracking-wide text-primary-light">{editingId ? "Editar documento" : "Agregar documento"}</h3>
@@ -338,13 +350,13 @@ export default function ProjectDocumentsManager({ projectId }: { projectId: stri
               <input type="file" multiple={!editingId} accept="application/pdf,.pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" disabled={saving || uploading} onChange={(event) => onFileChange(event.target.files)} className="block w-full text-xs text-neutral-400 file:mr-3 file:rounded-md file:border-0 file:bg-primary file:px-3 file:py-2 file:text-sm file:font-semibold file:text-white hover:file:bg-primary-dark" />
               {uploading && <span className="text-xs text-primary-light">Subiendo documentos...</span>}
             </label>
-            <details className="rounded-lg border border-neutral-800 bg-neutral-950/60 p-3">
+            {!persistence.ownDraft && !persistence.isProposal && <details className="rounded-lg border border-neutral-800 bg-neutral-950/60 p-3">
               <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-neutral-400">URL manual del archivo</summary>
               <label className="mt-3 block space-y-1">
                 <input className={inputClass} value={form.fileUrl} disabled={saving || uploading} placeholder="/docs/informe.pdf" onChange={(event) => setForm((current) => ({ ...current, fileUrl: event.target.value, mediaAssetId: null }))} />
                 {invalidFileUrl && <p className="text-xs leading-5 text-yellow">Usa /docs/..., /files/..., /api/media/... o una URL http(s). No se permiten rutas C:\.</p>}
               </label>
-            </details>
+            </details>}
 
             <label className="block space-y-1">
               <span className="text-xs font-medium uppercase tracking-wide text-neutral-400">Descripción</span>
@@ -364,7 +376,7 @@ export default function ProjectDocumentsManager({ projectId }: { projectId: stri
 
             <button type="button" disabled={!canSave || saving || uploading} onClick={onSubmit} className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-dark disabled:bg-neutral-700 disabled:text-neutral-400">
               <Save className="h-4 w-4" />
-              {editingId ? "Guardar documento" : "Agregar documento"}
+              {editingId ? "Guardar cambios" : "Agregar documento"}
             </button>
           </div>
         </div>

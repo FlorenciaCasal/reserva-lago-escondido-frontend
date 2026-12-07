@@ -1,26 +1,13 @@
-﻿import { backendFetch } from "@/app/api/_backend";
-import type { NextRequest } from "next/server";
+import { forwardEditorial } from "@/app/api/_editorial";
 
-type Ctx = { params: Promise<{ id: string; advanceId: string; itemId: string }> };
+type Context = { params: Promise<{ id: string; advanceId: string; itemId: string }> };
 
-export async function PUT(req: NextRequest, { params }: Ctx) {
+export async function PUT(req: Request, { params }: Context) {
   const { id, advanceId, itemId } = await params;
-  const body = await req.text();
-  const resp = await backendFetch(`/api/admin/projects/${id}/advances/${advanceId}/gallery/${itemId}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body,
-  });
-  const text = await resp.text();
-
-  return new Response(text, {
-    status: resp.status,
-    headers: { "content-type": resp.headers.get("content-type") ?? "application/json" },
-  });
+  return forwardEditorial(req, `/api/admin/projects/${encodeURIComponent(id)}/advances/${encodeURIComponent(advanceId)}/gallery/${encodeURIComponent(itemId)}`);
 }
 
-export async function DELETE(_req: NextRequest, { params }: Ctx) {
+export async function DELETE(req: Request, { params }: Context) {
   const { id, advanceId, itemId } = await params;
-  const resp = await backendFetch(`/api/admin/projects/${id}/advances/${advanceId}/gallery/${itemId}`, { method: "DELETE" });
-  return new Response(null, { status: resp.status });
+  return forwardEditorial(req, `/api/admin/projects/${encodeURIComponent(id)}/advances/${encodeURIComponent(advanceId)}/gallery/${encodeURIComponent(itemId)}`);
 }

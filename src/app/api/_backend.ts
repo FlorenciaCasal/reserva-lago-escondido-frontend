@@ -90,7 +90,6 @@
 // Usa SIEMPRE el token del usuario logueado (cookie auth_token)
 
 
-
 import { cookies } from "next/headers";
 const BACKEND = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
 
@@ -111,7 +110,11 @@ export async function getUserAuthHeaders(extra: HeadersInit = {}): Promise<Heade
 
 // Fetch autenticado hacia el backend usando el token real del usuario
 export async function backendFetch(path: string, init: RequestInit = {}) {
-  const headers = await getUserAuthHeaders(init.headers ?? {}); // await acá
+  const headers = new Headers(await getUserAuthHeaders());
+  new Headers(init.headers).forEach((value, key) => {
+    if (key.toLowerCase() !== "authorization") headers.set(key, value);
+  });
+  if (init.body instanceof FormData) headers.delete("Content-Type");
   const url = `${BACKEND}${path}`;
 
   return fetch(url, {

@@ -29,7 +29,7 @@ export default function NewsWebPreview({
   return (
     <article className="rounded-xl border border-neutral-800 bg-neutral-900/70 p-5">
       <p className="mb-3 text-xs font-medium uppercase tracking-wide text-primary-light">
-        Preview web
+        Vista previa web
       </p>
       {imageUrl && (
         <div className="mb-5 flex h-32 justify-center overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950 sm:h-40">
@@ -39,7 +39,7 @@ export default function NewsWebPreview({
       )}
       <h3 className="text-xl font-semibold leading-tight text-white">{displayTitle}</h3>
       <p className="mt-3 text-sm leading-6 text-neutral-300">{displaySummary}</p>
-      <div className="mt-5 max-h-40 overflow-hidden whitespace-pre-wrap border-t border-neutral-800 pt-5 text-sm leading-7 text-neutral-200">
+      <div className="mt-5 whitespace-pre-wrap break-words border-t border-neutral-800 pt-5 text-sm leading-7 text-neutral-200">
         {displayContent}
       </div>
       {videoUrl && (

@@ -11,9 +11,9 @@ export const metadata: Metadata = {
 };
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  const { isAdmin, isAdminLimit } = await getAuthInfo(); // SERVER SIDE ✔
+  const { isAdmin, isAdminLimit, isEditor } = await getAuthInfo(); // SERVER SIDE ✔
   return (
-    <AdminSidebarClient isAdmin={isAdmin} isAdminLimit={isAdminLimit}>
+    <AdminSidebarClient isAdmin={isAdmin} isAdminLimit={isAdminLimit} isEditor={isEditor}>
       {children}
     </AdminSidebarClient>
   );

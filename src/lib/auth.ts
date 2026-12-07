@@ -1,13 +1,14 @@
 // src/lib/auth.ts
 import { cookies } from "next/headers";
 
-type Role = "ROLE_ADMIN" | "ROLE_MANAGER" | null;
+export type Role = "ROLE_ADMIN" | "ROLE_MANAGER" | "ROLE_EDITOR" | null;
 
 export async function getAuthInfo(): Promise<{
     isLogged: boolean;
     role: Role;
     isAdmin: boolean;
     isAdminLimit: boolean;
+    isEditor: boolean;
 }> {
     const cookieStore = await cookies();
     const token = cookieStore.get("auth_token")?.value;
@@ -29,6 +30,7 @@ export async function getAuthInfo(): Promise<{
     const isLogged = !!token;
     const isAdmin = role === "ROLE_ADMIN";
     const isAdminLimit = role === "ROLE_MANAGER";
+    const isEditor = role === "ROLE_EDITOR";
 
-    return { isLogged, role, isAdmin, isAdminLimit };
+    return { isLogged, role, isAdmin, isAdminLimit, isEditor };
 }

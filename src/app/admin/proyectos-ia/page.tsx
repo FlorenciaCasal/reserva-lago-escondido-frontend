@@ -7,8 +7,8 @@ export const metadata = {
 };
 
 export default async function ProyectosIaPage() {
-  const { isAdmin, isAdminLimit } = await getAuthInfo();
-  const canAccess = isAdmin || isAdminLimit;
+  const { isAdmin, isAdminLimit, isEditor } = await getAuthInfo();
+  const canAccess = isAdmin || isAdminLimit || isEditor;
 
   if (!canAccess) {
     return (
@@ -43,7 +43,7 @@ export default async function ProyectosIaPage() {
         </p>
       </header>
 
-      <ProjectAiForm isAdmin={isAdmin} />
+      <ProjectAiForm isAdmin={isAdmin} isManager={isAdminLimit} isEditor={isEditor} />
     </div>
   );
 }

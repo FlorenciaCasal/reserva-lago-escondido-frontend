@@ -1,3 +1,6 @@
+import type { AdminNews } from "@/types/news";
+import { assertDirectScope, parseEditorialResponse as parseJson, parseDirectMutation, requireEditorialVersion, revisionUrl } from "@/lib/editorial-http";
+import type { MutationObserver, RevisionOptions } from "@/lib/editorial-http";
 import type {
   CreateNewsInput,
   GeneratedNewsDraft,
@@ -16,21 +19,6 @@ import type {
 import type { MediaGalleryItem, MediaGalleryItemInput } from "@/types/project";
 import { uploadMediaAsset } from "@/services/mediaUpload";
 
-async function parseJson<T>(res: Response): Promise<T> {
-  const data = await res.json().catch(() => null);
-
-  if (!res.ok) {
-    const message =
-      typeof data?.error === "string"
-        ? data.error
-        : typeof data?.message === "string"
-          ? data.message
-          : `Error ${res.status}`;
-    throw new Error(message);
-  }
-
-  return data as T;
-}
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
 
@@ -77,19 +65,19 @@ function sortPublicNews(news: News[]) {
     });
 }
 
-export async function listAdminNews(): Promise<News[]> {
+export async function listAdminNews(): Promise<AdminNews[]> {
   const res = await fetch("/api/admin/news", { cache: "no-store" });
-  return parseJson<News[]>(res);
+  return parseJson<AdminNews[]>(res);
 }
 
-export async function createNews(input: CreateNewsInput): Promise<News> {
+export async function createNews(input: CreateNewsInput): Promise<AdminNews> {
   const res = await fetch("/api/admin/news", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
 
-  return parseJson<News>(res);
+  return parseJson<AdminNews>(res);
 }
 
 export async function generateNewsDraft(input: GenerateNewsInput): Promise<GeneratedNewsDraft> {
@@ -102,52 +90,47 @@ export async function generateNewsDraft(input: GenerateNewsInput): Promise<Gener
   return parseJson<GeneratedNewsDraft>(res);
 }
 
-export async function getAdminNews(id: string): Promise<News> {
+export async function getAdminNews(id: string): Promise<AdminNews> {
   const res = await fetch(`/api/admin/news/${id}`, { cache: "no-store" });
-  return parseJson<News>(res);
+  return parseJson<AdminNews>(res);
 }
 
-export async function updateNews(id: string, input: UpdateNewsInput): Promise<News> {
+export async function updateNews(id: string, input: UpdateNewsInput, observer?: MutationObserver): Promise<AdminNews> {
+  assertDirectScope(observer, "NEWS", id);
+  requireEditorialVersion(input.expectedRevision);
   const res = await fetch(`/api/admin/news/${id}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
 
-  return parseJson<News>(res);
+  return parseDirectMutation<AdminNews>(res, observer);
 }
 
-async function newsAction(id: string, action: "publish" | "archive"): Promise<News> {
-  const res = await fetch(`/api/admin/news/${id}/${action}`, {
+async function newsAction(id: string, action: "publish" | "archive", version?: RevisionOptions): Promise<AdminNews> {
+  assertDirectScope(version, "NEWS", id);
+  const res = await fetch(revisionUrl(`/api/admin/news/${id}/${action}`, version?.expectedRevision), {
     method: "POST",
   });
 
-  return parseJson<News>(res);
+  return parseDirectMutation<AdminNews>(res, version);
 }
 
-export function publishNews(id: string) {
-  return newsAction(id, "publish");
+export function publishNews(id: string, version?: RevisionOptions) {
+  return newsAction(id, "publish", version);
 }
 
-export function archiveNews(id: string) {
-  return newsAction(id, "archive");
+export function archiveNews(id: string, version?: RevisionOptions) {
+  return newsAction(id, "archive", version);
 }
 
-export async function deleteNewsPermanently(id: string): Promise<void> {
-  const res = await fetch(`/api/admin/news/${id}`, {
+export async function deleteNewsPermanently(id: string, version?: RevisionOptions): Promise<void> {
+  assertDirectScope(version, "NEWS", id);
+  const res = await fetch(revisionUrl(`/api/admin/news/${id}`, version?.expectedRevision), {
     method: "DELETE",
   });
 
-  if (!res.ok) {
-    const data = await res.json().catch(() => null);
-    const message =
-      typeof data?.error === "string"
-        ? data.error
-        : typeof data?.message === "string"
-          ? data.message
-          : `Error ${res.status}`;
-    throw new Error(message);
-  }
+  await parseDirectMutation<void>(res, version, true);
 }
 
 export async function uploadNewsImage(file: File): Promise<NewsMediaAsset> {
@@ -163,41 +146,35 @@ export async function listAdminNewsImages(newsId: string): Promise<NewsImage[]> 
   return parseJson<NewsImage[]>(res);
 }
 
-export async function createNewsImage(newsId: string, input: NewsImageInput): Promise<NewsImage> {
-  const res = await fetch(`/api/admin/news/${newsId}/images`, {
+export async function createNewsImage(newsId: string, input: NewsImageInput, version?: RevisionOptions): Promise<NewsImage> {
+  assertDirectScope(version, "NEWS", newsId);
+  const res = await fetch(revisionUrl(`/api/admin/news/${newsId}/images`, version?.expectedRevision), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
 
-  return parseJson<NewsImage>(res);
+  return parseDirectMutation<NewsImage>(res, version);
 }
 
-export async function updateNewsImage(newsId: string, imageId: string, input: NewsImageInput): Promise<NewsImage> {
-  const res = await fetch(`/api/admin/news/${newsId}/images/${imageId}`, {
+export async function updateNewsImage(newsId: string, imageId: string, input: NewsImageInput, version?: RevisionOptions): Promise<NewsImage> {
+  assertDirectScope(version, "NEWS", newsId);
+  const res = await fetch(revisionUrl(`/api/admin/news/${newsId}/images/${imageId}`, version?.expectedRevision), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
 
-  return parseJson<NewsImage>(res);
+  return parseDirectMutation<NewsImage>(res, version);
 }
 
-export async function deleteNewsImage(newsId: string, imageId: string): Promise<void> {
-  const res = await fetch(`/api/admin/news/${newsId}/images/${imageId}`, {
+export async function deleteNewsImage(newsId: string, imageId: string, version?: RevisionOptions): Promise<void> {
+  assertDirectScope(version, "NEWS", newsId);
+  const res = await fetch(revisionUrl(`/api/admin/news/${newsId}/images/${imageId}`, version?.expectedRevision), {
     method: "DELETE",
   });
 
-  if (!res.ok) {
-    const data = await res.json().catch(() => null);
-    const message =
-      typeof data?.error === "string"
-        ? data.error
-        : typeof data?.message === "string"
-          ? data.message
-          : `Error ${res.status}`;
-    throw new Error(message);
-  }
+  await parseDirectMutation<void>(res, version, false);
 }
 
 export async function listAdminNewsGallery(newsId: string): Promise<MediaGalleryItem[]> {
@@ -207,38 +184,38 @@ export async function listAdminNewsGallery(newsId: string): Promise<MediaGallery
 
 export async function createNewsGalleryItem(
   newsId: string,
-  input: MediaGalleryItemInput
+  input: MediaGalleryItemInput, version?: RevisionOptions
 ): Promise<MediaGalleryItem> {
-  const res = await fetch(`/api/admin/news/${newsId}/gallery`, {
+  assertDirectScope(version, "NEWS", newsId);
+  const res = await fetch(revisionUrl(`/api/admin/news/${newsId}/gallery`, version?.expectedRevision), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
 
-  return parseJson<MediaGalleryItem>(res);
+  return parseDirectMutation<MediaGalleryItem>(res, version);
 }
 
 export async function updateNewsGalleryItem(
   newsId: string,
   itemId: string,
-  input: MediaGalleryItemInput
+  input: MediaGalleryItemInput, version?: RevisionOptions
 ): Promise<MediaGalleryItem> {
-  const res = await fetch(`/api/admin/news/${newsId}/gallery/${itemId}`, {
+  assertDirectScope(version, "NEWS", newsId);
+  const res = await fetch(revisionUrl(`/api/admin/news/${newsId}/gallery/${itemId}`, version?.expectedRevision), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
 
-  return parseJson<MediaGalleryItem>(res);
+  return parseDirectMutation<MediaGalleryItem>(res, version);
 }
 
-export async function deleteNewsGalleryItem(newsId: string, itemId: string): Promise<void> {
-  const res = await fetch(`/api/admin/news/${newsId}/gallery/${itemId}`, { method: "DELETE" });
+export async function deleteNewsGalleryItem(newsId: string, itemId: string, version?: RevisionOptions): Promise<void> {
+  assertDirectScope(version, "NEWS", newsId);
+  const res = await fetch(revisionUrl(`/api/admin/news/${newsId}/gallery/${itemId}`, version?.expectedRevision), { method: "DELETE" });
 
-  if (!res.ok) {
-    const data = await res.json().catch(() => null);
-    throw new Error(typeof data?.message === "string" ? data.message : `Error ${res.status}`);
-  }
+  await parseDirectMutation<void>(res, version, false);
 }
 
 export async function listNewsSocialContents(newsId: string): Promise<NewsSocialContent[]> {
@@ -249,29 +226,31 @@ export async function listNewsSocialContents(newsId: string): Promise<NewsSocial
 export async function generateNewsSocialContent(
   newsId: string,
   platform: SocialPlatform,
-  input: GenerateNewsSocialInput
+  input: GenerateNewsSocialInput, version?: RevisionOptions
 ): Promise<NewsSocialContent> {
-  const res = await fetch(`/api/admin/news/${newsId}/social/${platform}/generate`, {
+  assertDirectScope(version, "NEWS", newsId);
+  const res = await fetch(revisionUrl(`/api/admin/news/${newsId}/social/${platform}/generate`, version?.expectedRevision), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
 
-  return parseJson<NewsSocialContent>(res);
+  return parseDirectMutation<NewsSocialContent>(res, version);
 }
 
 export async function saveNewsSocialContent(
   newsId: string,
   platform: SocialPlatform,
-  input: NewsSocialContentInput
+  input: NewsSocialContentInput, version?: RevisionOptions
 ): Promise<NewsSocialContent> {
-  const res = await fetch(`/api/admin/news/${newsId}/social/${platform}`, {
+  assertDirectScope(version, "NEWS", newsId);
+  const res = await fetch(revisionUrl(`/api/admin/news/${newsId}/social/${platform}`, version?.expectedRevision), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
 
-  return parseJson<NewsSocialContent>(res);
+  return parseDirectMutation<NewsSocialContent>(res, version);
 }
 
 export async function listPublicNews(): Promise<News[]> {

@@ -7,6 +7,8 @@ import {
   listNewsSocialContents,
   saveNewsSocialContent,
 } from "@/services/news";
+import { useEditorialVersion } from "@/components/admin/EditorialVersionContext";
+import { editorialErrorMessage } from "@/lib/editorial-http";
 import type { News, NewsSocialContent, NewsSocialContentInput, SocialPlatform } from "@/types/news";
 
 const inputClass =
@@ -54,6 +56,7 @@ function hasSocialContent(platform: SocialPlatform, content: NewsSocialContentIn
 }
 
 export default function NewsSocialManager({ news }: Props) {
+  const { coordinator } = useEditorialVersion();
   const [activePlatform, setActivePlatform] = React.useState<SocialPlatform>("INSTAGRAM");
   const [contents, setContents] = React.useState<Record<SocialPlatform, NewsSocialContentInput>>(emptyContent);
   const [resultVisible, setResultVisible] = React.useState<Record<SocialPlatform, boolean>>({
@@ -128,9 +131,9 @@ export default function NewsSocialManager({ news }: Props) {
     setSuccess(null);
 
     try {
-      const generated = await generateNewsSocialContent(news.id, platform, {
+      const generated = await coordinator.run((context) => generateNewsSocialContent(news.id, platform, {
         instructions: instructions[platform],
-      });
+      }, context));
       setContents((current) => ({
         ...current,
         [platform]: {
@@ -144,7 +147,7 @@ export default function NewsSocialManager({ news }: Props) {
       setResultVisible((current) => ({ ...current, [platform]: true }));
       setSuccess(`${platformLabel(platform)} generado. Revisalo y guardalo para persistirlo.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : `No se pudo generar ${platformLabel(platform)}.`);
+      setError(editorialErrorMessage(err, `No se pudo generar ${platformLabel(platform)}.`));
     } finally {
       setGenerating(null);
     }
@@ -156,7 +159,7 @@ export default function NewsSocialManager({ news }: Props) {
     setSuccess(null);
 
     try {
-      const saved = await saveNewsSocialContent(news.id, platform, contents[platform]);
+      const saved = await coordinator.run((context) => saveNewsSocialContent(news.id, platform, contents[platform], context));
       setContents((current) => ({
         ...current,
         [platform]: {
@@ -169,7 +172,7 @@ export default function NewsSocialManager({ news }: Props) {
       }));
       setSuccess(`${platformLabel(platform)} guardado correctamente.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : `No se pudo guardar ${platformLabel(platform)}.`);
+      setError(editorialErrorMessage(err, `No se pudo guardar ${platformLabel(platform)}.`));
     } finally {
       setSaving(null);
     }

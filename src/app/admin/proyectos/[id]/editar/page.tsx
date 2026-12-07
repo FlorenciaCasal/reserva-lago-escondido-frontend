@@ -11,10 +11,10 @@ export default async function EditProjectPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const { isAdmin, isAdminLimit } = await getAuthInfo();
+  const { isAdmin, isAdminLimit, isEditor } = await getAuthInfo();
   const { id } = await params;
 
-  if (!isAdmin && !isAdminLimit) {
+  if (!isAdmin && !isAdminLimit && !isEditor) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-8">
         <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-6">
@@ -30,5 +30,5 @@ export default async function EditProjectPage({
     );
   }
 
-  return <ProjectEditForm projectId={id} />;
+  return <ProjectEditForm projectId={id} isEditor={isEditor} />;
 }

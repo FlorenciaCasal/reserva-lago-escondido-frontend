@@ -1,3 +1,6 @@
+import type { AdminProject } from "@/types/project";
+import { assertDirectScope, parseEditorialResponse as parseJson, parseDirectMutation, requireEditorialVersion, revisionUrl } from "@/lib/editorial-http";
+import type { MutationObserver, RevisionOptions } from "@/lib/editorial-http";
 import type {
   CreateProjectInput,
   GenerateProjectAdvanceInput,
@@ -19,25 +22,10 @@ import type {
 import { fallbackProjects } from "@/data/projectsFallback";
 import { uploadMediaAsset } from "@/services/mediaUpload";
 
-async function parseJson<T>(res: Response): Promise<T> {
-  const data = await res.json().catch(() => null);
 
-  if (!res.ok) {
-    const message =
-      typeof data?.error === "string"
-        ? data.error
-        : typeof data?.message === "string"
-          ? data.message
-          : `Error ${res.status}`;
-    throw new Error(message);
-  }
-
-  return data as T;
-}
-
-export async function listAdminProjects(): Promise<Project[]> {
+export async function listAdminProjects(): Promise<AdminProject[]> {
   const res = await fetch("/api/admin/projects", { cache: "no-store" });
-  return parseJson<Project[]>(res);
+  return parseJson<AdminProject[]>(res);
 }
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
@@ -93,74 +81,69 @@ export async function generateProjectDraft(
   return parseJson<GeneratedProjectDraft>(res);
 }
 
-export async function createProject(input: CreateProjectInput): Promise<Project> {
+export async function createProject(input: CreateProjectInput): Promise<AdminProject> {
   const res = await fetch("/api/admin/projects", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
 
-  return parseJson<Project>(res);
+  return parseJson<AdminProject>(res);
 }
 
-export async function getAdminProject(id: string): Promise<Project> {
+export async function getAdminProject(id: string): Promise<AdminProject> {
   const res = await fetch(`/api/admin/projects/${id}`, { cache: "no-store" });
-  return parseJson<Project>(res);
+  return parseJson<AdminProject>(res);
 }
 
-export async function updateProject(id: string, input: UpdateProjectInput): Promise<Project> {
+export async function updateProject(id: string, input: UpdateProjectInput, observer?: MutationObserver): Promise<AdminProject> {
+  assertDirectScope(observer, "PROJECT", id);
+  requireEditorialVersion(input.expectedRevision);
   const res = await fetch(`/api/admin/projects/${id}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
 
-  return parseJson<Project>(res);
+  return parseDirectMutation<AdminProject>(res, observer);
 }
 
-async function projectAction(id: string, action: string): Promise<Project> {
-  const res = await fetch(`/api/admin/projects/${id}/${action}`, {
+async function projectAction(id: string, action: string, version?: RevisionOptions): Promise<AdminProject> {
+  assertDirectScope(version, "PROJECT", id);
+  const res = await fetch(revisionUrl(`/api/admin/projects/${id}/${action}`, version?.expectedRevision), {
     method: "POST",
   });
 
-  return parseJson<Project>(res);
+  return parseDirectMutation<AdminProject>(res, version);
 }
 
-export function publishProject(id: string) {
-  return projectAction(id, "publish");
+export function publishProject(id: string, version?: RevisionOptions) {
+  return projectAction(id, "publish", version);
 }
 
-export function unpublishProject(id: string) {
-  return projectAction(id, "unpublish");
+export function unpublishProject(id: string, version?: RevisionOptions) {
+  return projectAction(id, "unpublish", version);
 }
 
-export function featureProject(id: string) {
-  return projectAction(id, "feature");
+export function featureProject(id: string, version?: RevisionOptions) {
+  return projectAction(id, "feature", version);
 }
 
-export function unfeatureProject(id: string) {
-  return projectAction(id, "unfeature");
+export function unfeatureProject(id: string, version?: RevisionOptions) {
+  return projectAction(id, "unfeature", version);
 }
 
-export function archiveProject(id: string) {
-  return projectAction(id, "archive");
+export function archiveProject(id: string, version?: RevisionOptions) {
+  return projectAction(id, "archive", version);
 }
 
-export async function deleteProjectPermanently(id: string): Promise<void> {
-  const res = await fetch(`/api/admin/projects/${id}`, {
+export async function deleteProjectPermanently(id: string, version?: RevisionOptions): Promise<void> {
+  assertDirectScope(version, "PROJECT", id);
+  const res = await fetch(revisionUrl(`/api/admin/projects/${id}`, version?.expectedRevision), {
     method: "DELETE",
   });
 
-  if (!res.ok) {
-    const data = await res.json().catch(() => null);
-    const message =
-      typeof data?.error === "string"
-        ? data.error
-        : typeof data?.message === "string"
-          ? data.message
-          : `Error ${res.status}`;
-    throw new Error(message);
-  }
+  await parseDirectMutation<void>(res, version, true);
 }
 
 export async function listAdminProjectAdvances(projectId: string): Promise<ProjectAdvance[]> {
@@ -183,46 +166,40 @@ export async function generateProjectAdvanceDraft(
 
 export async function createProjectAdvance(
   projectId: string,
-  input: ProjectAdvanceInput
+  input: ProjectAdvanceInput, version?: RevisionOptions
 ): Promise<ProjectAdvance> {
-  const res = await fetch(`/api/admin/projects/${projectId}/advances`, {
+  assertDirectScope(version, "PROJECT", projectId);
+  const res = await fetch(revisionUrl(`/api/admin/projects/${projectId}/advances`, version?.expectedRevision), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
 
-  return parseJson<ProjectAdvance>(res);
+  return parseDirectMutation<ProjectAdvance>(res, version);
 }
 
 export async function updateProjectAdvance(
   projectId: string,
   advanceId: string,
-  input: ProjectAdvanceInput
+  input: ProjectAdvanceInput, version?: RevisionOptions
 ): Promise<ProjectAdvance> {
-  const res = await fetch(`/api/admin/projects/${projectId}/advances/${advanceId}`, {
+  assertDirectScope(version, "PROJECT", projectId);
+  const res = await fetch(revisionUrl(`/api/admin/projects/${projectId}/advances/${advanceId}`, version?.expectedRevision), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
 
-  return parseJson<ProjectAdvance>(res);
+  return parseDirectMutation<ProjectAdvance>(res, version);
 }
 
-export async function deleteProjectAdvance(projectId: string, advanceId: string): Promise<void> {
-  const res = await fetch(`/api/admin/projects/${projectId}/advances/${advanceId}`, {
+export async function deleteProjectAdvance(projectId: string, advanceId: string, version?: RevisionOptions): Promise<void> {
+  assertDirectScope(version, "PROJECT", projectId);
+  const res = await fetch(revisionUrl(`/api/admin/projects/${projectId}/advances/${advanceId}`, version?.expectedRevision), {
     method: "DELETE",
   });
 
-  if (!res.ok) {
-    const data = await res.json().catch(() => null);
-    const message =
-      typeof data?.error === "string"
-        ? data.error
-        : typeof data?.message === "string"
-          ? data.message
-          : `Error ${res.status}`;
-    throw new Error(message);
-  }
+  await parseDirectMutation<void>(res, version, false);
 }
 
 export async function listAdminProjectGallery(projectId: string): Promise<MediaGalleryItem[]> {
@@ -232,38 +209,38 @@ export async function listAdminProjectGallery(projectId: string): Promise<MediaG
 
 export async function createProjectGalleryItem(
   projectId: string,
-  input: MediaGalleryItemInput
+  input: MediaGalleryItemInput, version?: RevisionOptions
 ): Promise<MediaGalleryItem> {
-  const res = await fetch(`/api/admin/projects/${projectId}/gallery`, {
+  assertDirectScope(version, "PROJECT", projectId);
+  const res = await fetch(revisionUrl(`/api/admin/projects/${projectId}/gallery`, version?.expectedRevision), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
 
-  return parseJson<MediaGalleryItem>(res);
+  return parseDirectMutation<MediaGalleryItem>(res, version);
 }
 
 export async function updateProjectGalleryItem(
   projectId: string,
   itemId: string,
-  input: MediaGalleryItemInput
+  input: MediaGalleryItemInput, version?: RevisionOptions
 ): Promise<MediaGalleryItem> {
-  const res = await fetch(`/api/admin/projects/${projectId}/gallery/${itemId}`, {
+  assertDirectScope(version, "PROJECT", projectId);
+  const res = await fetch(revisionUrl(`/api/admin/projects/${projectId}/gallery/${itemId}`, version?.expectedRevision), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
 
-  return parseJson<MediaGalleryItem>(res);
+  return parseDirectMutation<MediaGalleryItem>(res, version);
 }
 
-export async function deleteProjectGalleryItem(projectId: string, itemId: string): Promise<void> {
-  const res = await fetch(`/api/admin/projects/${projectId}/gallery/${itemId}`, { method: "DELETE" });
+export async function deleteProjectGalleryItem(projectId: string, itemId: string, version?: RevisionOptions): Promise<void> {
+  assertDirectScope(version, "PROJECT", projectId);
+  const res = await fetch(revisionUrl(`/api/admin/projects/${projectId}/gallery/${itemId}`, version?.expectedRevision), { method: "DELETE" });
 
-  if (!res.ok) {
-    const data = await res.json().catch(() => null);
-    throw new Error(typeof data?.message === "string" ? data.message : `Error ${res.status}`);
-  }
+  await parseDirectMutation<void>(res, version, false);
 }
 
 export async function listAdminProjectAdvanceGallery(
@@ -277,43 +254,43 @@ export async function listAdminProjectAdvanceGallery(
 export async function createProjectAdvanceGalleryItem(
   projectId: string,
   advanceId: string,
-  input: MediaGalleryItemInput
+  input: MediaGalleryItemInput, version?: RevisionOptions
 ): Promise<MediaGalleryItem> {
-  const res = await fetch(`/api/admin/projects/${projectId}/advances/${advanceId}/gallery`, {
+  assertDirectScope(version, "PROJECT", projectId);
+  const res = await fetch(revisionUrl(`/api/admin/projects/${projectId}/advances/${advanceId}/gallery`, version?.expectedRevision), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
 
-  return parseJson<MediaGalleryItem>(res);
+  return parseDirectMutation<MediaGalleryItem>(res, version);
 }
 
 export async function updateProjectAdvanceGalleryItem(
   projectId: string,
   advanceId: string,
   itemId: string,
-  input: MediaGalleryItemInput
+  input: MediaGalleryItemInput, version?: RevisionOptions
 ): Promise<MediaGalleryItem> {
-  const res = await fetch(`/api/admin/projects/${projectId}/advances/${advanceId}/gallery/${itemId}`, {
+  assertDirectScope(version, "PROJECT", projectId);
+  const res = await fetch(revisionUrl(`/api/admin/projects/${projectId}/advances/${advanceId}/gallery/${itemId}`, version?.expectedRevision), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
 
-  return parseJson<MediaGalleryItem>(res);
+  return parseDirectMutation<MediaGalleryItem>(res, version);
 }
 
 export async function deleteProjectAdvanceGalleryItem(
   projectId: string,
   advanceId: string,
-  itemId: string
+  itemId: string, version?: RevisionOptions
 ): Promise<void> {
-  const res = await fetch(`/api/admin/projects/${projectId}/advances/${advanceId}/gallery/${itemId}`, { method: "DELETE" });
+  assertDirectScope(version, "PROJECT", projectId);
+  const res = await fetch(revisionUrl(`/api/admin/projects/${projectId}/advances/${advanceId}/gallery/${itemId}`, version?.expectedRevision), { method: "DELETE" });
 
-  if (!res.ok) {
-    const data = await res.json().catch(() => null);
-    throw new Error(typeof data?.message === "string" ? data.message : `Error ${res.status}`);
-  }
+  await parseDirectMutation<void>(res, version, false);
 }
 
 export async function listAdminProjectImages(projectId: string): Promise<ProjectImage[]> {
@@ -323,46 +300,40 @@ export async function listAdminProjectImages(projectId: string): Promise<Project
 
 export async function createProjectImage(
   projectId: string,
-  input: ProjectImageInput
+  input: ProjectImageInput, version?: RevisionOptions
 ): Promise<ProjectImage> {
-  const res = await fetch(`/api/admin/projects/${projectId}/images`, {
+  assertDirectScope(version, "PROJECT", projectId);
+  const res = await fetch(revisionUrl(`/api/admin/projects/${projectId}/images`, version?.expectedRevision), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
 
-  return parseJson<ProjectImage>(res);
+  return parseDirectMutation<ProjectImage>(res, version);
 }
 
 export async function updateProjectImage(
   projectId: string,
   imageId: string,
-  input: ProjectImageInput
+  input: ProjectImageInput, version?: RevisionOptions
 ): Promise<ProjectImage> {
-  const res = await fetch(`/api/admin/projects/${projectId}/images/${imageId}`, {
+  assertDirectScope(version, "PROJECT", projectId);
+  const res = await fetch(revisionUrl(`/api/admin/projects/${projectId}/images/${imageId}`, version?.expectedRevision), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
 
-  return parseJson<ProjectImage>(res);
+  return parseDirectMutation<ProjectImage>(res, version);
 }
 
-export async function deleteProjectImage(projectId: string, imageId: string): Promise<void> {
-  const res = await fetch(`/api/admin/projects/${projectId}/images/${imageId}`, {
+export async function deleteProjectImage(projectId: string, imageId: string, version?: RevisionOptions): Promise<void> {
+  assertDirectScope(version, "PROJECT", projectId);
+  const res = await fetch(revisionUrl(`/api/admin/projects/${projectId}/images/${imageId}`, version?.expectedRevision), {
     method: "DELETE",
   });
 
-  if (!res.ok) {
-    const data = await res.json().catch(() => null);
-    const message =
-      typeof data?.error === "string"
-        ? data.error
-        : typeof data?.message === "string"
-          ? data.message
-          : `Error ${res.status}`;
-    throw new Error(message);
-  }
+  await parseDirectMutation<void>(res, version, false);
 }
 
 export async function listAdminProjectDocuments(projectId: string): Promise<ProjectDocument[]> {
@@ -372,46 +343,40 @@ export async function listAdminProjectDocuments(projectId: string): Promise<Proj
 
 export async function createProjectDocument(
   projectId: string,
-  input: ProjectDocumentInput
+  input: ProjectDocumentInput, version?: RevisionOptions
 ): Promise<ProjectDocument> {
-  const res = await fetch(`/api/admin/projects/${projectId}/documents`, {
+  assertDirectScope(version, "PROJECT", projectId);
+  const res = await fetch(revisionUrl(`/api/admin/projects/${projectId}/documents`, version?.expectedRevision), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
 
-  return parseJson<ProjectDocument>(res);
+  return parseDirectMutation<ProjectDocument>(res, version);
 }
 
 export async function updateProjectDocument(
   projectId: string,
   documentId: string,
-  input: ProjectDocumentInput
+  input: ProjectDocumentInput, version?: RevisionOptions
 ): Promise<ProjectDocument> {
-  const res = await fetch(`/api/admin/projects/${projectId}/documents/${documentId}`, {
+  assertDirectScope(version, "PROJECT", projectId);
+  const res = await fetch(revisionUrl(`/api/admin/projects/${projectId}/documents/${documentId}`, version?.expectedRevision), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
 
-  return parseJson<ProjectDocument>(res);
+  return parseDirectMutation<ProjectDocument>(res, version);
 }
 
-export async function deleteProjectDocument(projectId: string, documentId: string): Promise<void> {
-  const res = await fetch(`/api/admin/projects/${projectId}/documents/${documentId}`, {
+export async function deleteProjectDocument(projectId: string, documentId: string, version?: RevisionOptions): Promise<void> {
+  assertDirectScope(version, "PROJECT", projectId);
+  const res = await fetch(revisionUrl(`/api/admin/projects/${projectId}/documents/${documentId}`, version?.expectedRevision), {
     method: "DELETE",
   });
 
-  if (!res.ok) {
-    const data = await res.json().catch(() => null);
-    const message =
-      typeof data?.error === "string"
-        ? data.error
-        : typeof data?.message === "string"
-          ? data.message
-          : `Error ${res.status}`;
-    throw new Error(message);
-  }
+  await parseDirectMutation<void>(res, version, false);
 }
 
 export async function listPublicProjects(): Promise<Project[]> {

@@ -1,0 +1,193 @@
+{
+  "phase": "4.3",
+  "date": "2026-12-01",
+  "frontendImplementationComplete": true,
+  "frontendRoot": "C:\\proyectos\\lago_escondido\\reserva-lago-escondido-frontend",
+  "backendRoot": "C:/proyectos/lago_escondido/githubLuis2/backend-reservas-lago",
+  "branch": "feature/etapa-2-entrega-1",
+  "heads": {
+    "frontend": "ac699a5b1a1cb99e3b4bffebdf75141789b0e69e",
+    "backend": "18a182857fd4c2d4840e9c6dfd35e62b7fdd96ad"
+  },
+  "filesCreatedThisPhase": [
+    "docs/fase-4.3-verificacion.json",
+    "src/app/api/_editorial-response.ts",
+    "src/app/api/_editorial.ts",
+    "src/app/api/admin/editorial-media/drafts/[type]/[contentId]/[kind]/route.ts",
+    "src/app/api/admin/editorial-media/drafts/[type]/[contentId]/references/route.ts",
+    "src/components/admin/EditorialReloadNotice.tsx",
+    "src/components/admin/EditorialVersionContext.tsx",
+    "src/lib/editorial-contracts.ts",
+    "src/lib/editorial-http.ts",
+    "src/lib/editorial-version.ts",
+    "tests/editorial-version.test.mjs"
+  ],
+  "filesModifiedThisPhase": [
+    "package.json",
+    "src/app/api/_backend.ts",
+    "src/app/api/admin/editorial-media/proposals/[proposalId]/[kind]/route.ts",
+    "src/app/api/admin/editorial-proposals/[id]/[action]/route.ts",
+    "src/app/api/admin/editorial-proposals/[id]/media/[assetId]/route.ts",
+    "src/app/api/admin/editorial-proposals/[id]/media/route.ts",
+    "src/app/api/admin/editorial-proposals/[id]/route.ts",
+    "src/app/api/admin/editorial-proposals/route.ts",
+    "src/app/api/admin/news/[id]/[action]/route.ts",
+    "src/app/api/admin/news/[id]/gallery/[itemId]/route.ts",
+    "src/app/api/admin/news/[id]/gallery/route.ts",
+    "src/app/api/admin/news/[id]/images/[imageId]/route.ts",
+    "src/app/api/admin/news/[id]/images/route.ts",
+    "src/app/api/admin/news/[id]/route.ts",
+    "src/app/api/admin/news/[id]/social/[platform]/generate/route.ts",
+    "src/app/api/admin/news/[id]/social/[platform]/route.ts",
+    "src/app/api/admin/news/[id]/social/route.ts",
+    "src/app/api/admin/news/generate/route.ts",
+    "src/app/api/admin/news/route.ts",
+    "src/app/api/admin/projects/[id]/[action]/route.ts",
+    "src/app/api/admin/projects/[id]/advances/[advanceId]/gallery/[itemId]/route.ts",
+    "src/app/api/admin/projects/[id]/advances/[advanceId]/gallery/route.ts",
+    "src/app/api/admin/projects/[id]/advances/[advanceId]/route.ts",
+    "src/app/api/admin/projects/[id]/advances/generate/route.ts",
+    "src/app/api/admin/projects/[id]/advances/route.ts",
+    "src/app/api/admin/projects/[id]/documents/[documentId]/route.ts",
+    "src/app/api/admin/projects/[id]/documents/route.ts",
+    "src/app/api/admin/projects/[id]/gallery/[itemId]/route.ts",
+    "src/app/api/admin/projects/[id]/gallery/route.ts",
+    "src/app/api/admin/projects/[id]/images/[imageId]/route.ts",
+    "src/app/api/admin/projects/[id]/images/route.ts",
+    "src/app/api/admin/projects/[id]/route.ts",
+    "src/app/api/admin/projects/generate/route.ts",
+    "src/app/api/admin/projects/route.ts",
+    "src/app/api/media/[id]/route.ts",
+    "src/components/admin/EditorialProposalMediaManager.tsx",
+    "src/components/admin/EditorialProposalReview.tsx",
+    "src/components/admin/EditorialProposalsList.tsx",
+    "src/components/admin/news/NewsAdminList.tsx",
+    "src/components/admin/news/NewsEditForm.tsx",
+    "src/components/admin/projects/ProjectAdminList.tsx",
+    "src/components/admin/projects/ProjectEditForm.tsx",
+    "src/services/editorialProposals.ts",
+    "src/services/mediaUpload.ts",
+    "src/services/news.ts",
+    "src/services/projects.ts",
+    "src/types/editorial.ts",
+    "src/types/news.ts",
+    "src/types/project.ts"
+  ],
+  "administrativeProxies": [
+    "src/app/api/admin/editorial-media/drafts/[type]/[contentId]/[kind]/route.ts",
+    "src/app/api/admin/editorial-media/drafts/[type]/[contentId]/references/route.ts",
+    "src/app/api/admin/editorial-media/proposals/[proposalId]/[kind]/route.ts",
+    "src/app/api/admin/editorial-proposals/[id]/[action]/route.ts",
+    "src/app/api/admin/editorial-proposals/[id]/media/[assetId]/route.ts",
+    "src/app/api/admin/editorial-proposals/[id]/media/route.ts",
+    "src/app/api/admin/editorial-proposals/[id]/route.ts",
+    "src/app/api/admin/editorial-proposals/route.ts",
+    "src/app/api/admin/news/[id]/[action]/route.ts",
+    "src/app/api/admin/news/[id]/gallery/[itemId]/route.ts",
+    "src/app/api/admin/news/[id]/gallery/route.ts",
+    "src/app/api/admin/news/[id]/images/[imageId]/route.ts",
+    "src/app/api/admin/news/[id]/images/route.ts",
+    "src/app/api/admin/news/[id]/route.ts",
+    "src/app/api/admin/news/[id]/social/[platform]/generate/route.ts",
+    "src/app/api/admin/news/[id]/social/[platform]/route.ts",
+    "src/app/api/admin/news/[id]/social/route.ts",
+    "src/app/api/admin/news/generate/route.ts",
+    "src/app/api/admin/news/route.ts",
+    "src/app/api/admin/projects/[id]/[action]/route.ts",
+    "src/app/api/admin/projects/[id]/advances/[advanceId]/gallery/[itemId]/route.ts",
+    "src/app/api/admin/projects/[id]/advances/[advanceId]/gallery/route.ts",
+    "src/app/api/admin/projects/[id]/advances/[advanceId]/route.ts",
+    "src/app/api/admin/projects/[id]/advances/generate/route.ts",
+    "src/app/api/admin/projects/[id]/advances/route.ts",
+    "src/app/api/admin/projects/[id]/documents/[documentId]/route.ts",
+    "src/app/api/admin/projects/[id]/documents/route.ts",
+    "src/app/api/admin/projects/[id]/gallery/[itemId]/route.ts",
+    "src/app/api/admin/projects/[id]/gallery/route.ts",
+    "src/app/api/admin/projects/[id]/images/[imageId]/route.ts",
+    "src/app/api/admin/projects/[id]/images/route.ts",
+    "src/app/api/admin/projects/[id]/route.ts",
+    "src/app/api/admin/projects/generate/route.ts",
+    "src/app/api/admin/projects/route.ts"
+  ],
+  "accumulatedGitState": {
+    "frontend": {
+      "modified": 51,
+      "untracked": 24
+    },
+    "backend": {
+      "modified": 14,
+      "untracked": 2
+    }
+  },
+  "accumulatedFilesPresent": true,
+  "backendChangedThisPhase": false,
+  "stagedChanges": false,
+  "commitsPushesMergesDeployments": false,
+  "design": {
+    "identity": "mode + contentType + contentId; proposal adds proposalId. Services reject cross-context operations.",
+    "sharedState": "One coordinator per screen via React context and useSyncExternalStore; no global version registry.",
+    "initialVersion": "Only from the data actually loaded in all edited fields. Zero is valid; absent revisions are rejected.",
+    "mutations": "One in-flight mutation per screen. Service observers confirm versions from the mutation response. Never increment locally or GET a newer version to force saving.",
+    "localText": "Stored separately from the shared version; changing a version does not replace local text.",
+    "conflicts": "HTTP status, payload and message preserved. No retries. A confirmed explicit reload replaces the full edited data.",
+    "deletion": "Terminal; no invented revision for a deleted resource.",
+    "futureManagerUsage": "coordinator.run(context => createProjectGalleryItem(projectId, input, context))"
+  },
+  "validation": {
+    "focusedTests": {
+      "command": "npm run test:editorial",
+      "passed": 61,
+      "failed": 0,
+      "omitted": 0
+    },
+    "typescript": {
+      "command": "npx tsc --noEmit --incremental false",
+      "passed": true
+    },
+    "lint": {
+      "command": "npm run lint",
+      "passed": true,
+      "preexistingWarnings": [
+        "VisitaClient.tsx: unused ESLint directive",
+        "VisitaClient.tsx: effect dependencies"
+      ]
+    },
+    "build": {
+      "command": "npm run build",
+      "passed": true,
+      "warning": "ECONNREFUSED 127.0.0.1:8080; local backend stopped. Build succeeds with existing behavior."
+    },
+    "diffCheck": {
+      "command": "git diff --check",
+      "passed": true
+    },
+    "backendSuiteRepeated": false,
+    "manualWorkflowValidated": false
+  },
+  "backendAdjustmentsNotImplemented": [
+    {
+      "area": "Proposal media confirmation",
+      "current": "POST/PUT/DELETE return 204 without a committed proposal version.",
+      "frontendProtection": "No follow-up GET and no expectedVersion + 1. Preserve local text; block further mutations until an explicit confirmed reload.",
+      "minimumAdjustment": "Return the committed proposalVersion from the same mutation transaction after flush, sent after commit. Prefer returning the full proposal snapshot atomically. A version-only response requires accepting a later GET only if it still matches the confirmed version."
+    },
+    {
+      "area": "New advances in proposal text updates",
+      "current": "ProjectAdvanceEditorialFieldsRequest has no draftKey. mergeAdvanceFields generates a new key for every id-less entry and drops its existing media.",
+      "frontendProtection": "Text updates refuse snapshots with id-less advances, preserving local fields and references.",
+      "minimumAdjustment": "Accept and validate a stable draftKey for an existing new advance in this proposal; preserve its media and reject keys from other proposals. Coordinate during phase 4.4."
+    },
+    {
+      "area": "Direct backend media cache",
+      "current": "ProjectController.getMedia emits public, max-age=3600 for every authorized response.",
+      "frontendProtection": "Authenticated frontend media proxy emits private, no-store and Vary Cookie/Authorization. Anonymous public files retain their cache policy; errors cannot be shared-cacheable.",
+      "minimumAdjustment": "Backend should emit private no-store for access requiring authentication, and public caching only for a currently valid public association. Requires additional authorization; the frontend proxy is already protected."
+    }
+  ],
+  "phase44Pending": [
+    "Adapt gallery, document and advance managers to the shared coordinator and contextual persistence. Missing legacy service revisions are rejected locally until adapted.",
+    "Replace the initial technical proposal media manager with existing managers.",
+    "Resolve documented proposal-version and new-advance DTO limitations after explicit backend authorization.",
+    "Complete proposal relationships, role UX and integrated/manual workflow validation in subsequent authorized phases."
+  ]
+}

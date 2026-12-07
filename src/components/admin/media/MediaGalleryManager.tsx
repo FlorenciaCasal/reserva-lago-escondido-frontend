@@ -1,6 +1,10 @@
 "use client";
 
 import React from "react";
+import { useScrollToOpenedForm } from "@/components/admin/useScrollToOpenedForm";
+import { editorialErrorMessage } from "@/lib/editorial-http";
+import { useToast } from "@/components/ui/Toast";
+import { useProposalPendingChanges } from "@/components/admin/ProposalPendingChanges";
 import { ArrowDown, ArrowUp, ImageIcon, LinkIcon, Pencil, Plus, Save, Trash2, Upload, X } from "lucide-react";
 import type { MediaAsset, MediaGalleryItem, MediaGalleryItemInput } from "@/types/project";
 
@@ -26,6 +30,11 @@ type Props = {
   deleteItem: (itemId: string) => Promise<void>;
   uploadImage: (file: File) => Promise<MediaAsset>;
   compact?: boolean;
+  readOnly?: boolean;
+  onPendingChange?: (pending: boolean) => void;
+  batch: <T>(operation: (operations: Pick<Props, "createItem" | "updateItem" | "deleteItem" | "uploadImage" | "reorderItem">) => Promise<T>) => Promise<T>;
+  reorderItem: (item: MediaGalleryItem, order: number) => Promise<MediaGalleryItem>;
+  replaceImage: (item: MediaGalleryItem, file: File) => Promise<MediaAsset>;
 };
 
 type FormState = {
@@ -56,33 +65,44 @@ function toInput(item: MediaGalleryItem, sortOrder: number): MediaGalleryItemInp
   };
 }
 
+export function mediaGalleryMetadataChanged(current: MediaGalleryItem | null, confirmed: MediaGalleryItem | null) {
+  return Boolean(current && confirmed && (
+    (current.caption ?? "") !== (confirmed.caption ?? "") ||
+    (current.altText ?? "") !== (confirmed.altText ?? "")
+  ));
+}
+
 export default function MediaGalleryManager({
   title,
   description,
   emptyMessage,
   loadItems,
-  createItem,
-  updateItem,
-  deleteItem,
-  uploadImage,
-  compact = false,
+  compact = false, readOnly = false, batch, reorderItem, replaceImage, onPendingChange,
 }: Props) {
+  const toast = useToast();
   const [items, setItems] = React.useState<MediaGalleryItem[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [uploading, setUploading] = React.useState(false);
   const [editing, setEditing] = React.useState<MediaGalleryItem | null>(null);
   const [showYoutubeForm, setShowYoutubeForm] = React.useState(false);
+  const formRef = useScrollToOpenedForm(Boolean(editing || showYoutubeForm), editing?.id ?? (showYoutubeForm ? "youtube" : null));
   const [youtubeForm, setYoutubeForm] = React.useState<FormState>(emptyForm);
   const [error, setError] = React.useState<string | null>(null);
   const [success, setSuccess] = React.useState<string | null>(null);
-
-  const reloadItems = React.useCallback(async () => {
-    const loaded = await loadItems();
-    const sorted = sortItems(loaded);
-    setItems(sorted);
-    return sorted;
-  }, [loadItems]);
+  const savedEditingItem = editing ? items.find((item) => item.id === editing.id) : null;
+  const editChanged = mediaGalleryMetadataChanged(editing, savedEditingItem ?? null);
+  const hasPendingChanges = Boolean(
+    editChanged
+    || (showYoutubeForm && (youtubeForm.youtubeUrl.trim() || youtubeForm.caption.trim()))
+  );
+  useProposalPendingChanges(hasPendingChanges);
+  React.useEffect(() => {
+    onPendingChange?.(hasPendingChanges);
+    return () => onPendingChange?.(false);
+  }, [hasPendingChanges, onPendingChange]);
+  React.useEffect(() => { if (error) toast(error, undefined, "error"); }, [error, toast]);
+  React.useEffect(() => { if (success) toast(success, undefined, "success"); }, [success, toast]);
 
   React.useEffect(() => {
     let active = true;
@@ -108,14 +128,14 @@ export default function MediaGalleryManager({
     return () => window.clearTimeout(timeout);
   }, [success]);
 
-  async function normalizeRemote(nextItems: MediaGalleryItem[], options: { force?: boolean } = {}) {
+  async function normalizeRemote(nextItems: MediaGalleryItem[], options: { force?: boolean } = {}, reorder = reorderItem) {
     const sorted = sortItems(nextItems);
-    const normalized = await Promise.all(
-      sorted.map((item, index) => {
-        if (!options.force && item.sortOrder === index) return Promise.resolve({ ...item, sortOrder: index });
-        return updateItem(item.id, toInput(item, index));
-      })
-    );
+    const normalized: MediaGalleryItem[] = [];
+    for (const [index, item] of sorted.entries()) {
+      normalized.push(!options.force && item.sortOrder === index ? item : await reorder(item, index));
+      setItems(sortItems([...normalized, ...sorted.slice(index + 1)]));
+    }
+    setEditing((current) => { const confirmed = normalized.find((item) => item.id === current?.id); return current && confirmed ? { ...current, sortOrder: confirmed.sortOrder } : current; });
     return sortItems(normalized);
   }
 
@@ -128,6 +148,7 @@ export default function MediaGalleryManager({
     setSuccess(null);
 
     try {
+      await batch(async ({ uploadImage, createItem, reorderItem }) => {
       let next = [...items];
       let firstCreated: MediaGalleryItem | null = null;
       for (const file of selected) {
@@ -142,14 +163,16 @@ export default function MediaGalleryManager({
         });
         firstCreated = firstCreated ?? created;
         next = [...next, created];
+        setItems(next);
       }
-      const normalized = await normalizeRemote(next);
+      const normalized = await normalizeRemote(next, {}, reorderItem);
       setItems(normalized);
       if (firstCreated) {
         setEditing(normalized.find((item) => item.id === firstCreated?.id) ?? firstCreated);
         setShowYoutubeForm(false);
       }
       setSuccess(selected.length === 1 ? "Imagen agregada." : "Imagenes agregadas.");
+      });
     } catch (err) {
       setError(imageUploadErrorMessage(err));
     } finally {
@@ -164,6 +187,7 @@ export default function MediaGalleryManager({
     setSuccess(null);
 
     try {
+      await batch(async ({ createItem, reorderItem }) => {
       const created = await createItem({
         kind: "VIDEO",
         sourceType: "EXTERNAL_YOUTUBE",
@@ -171,30 +195,31 @@ export default function MediaGalleryManager({
         caption: youtubeForm.caption.trim() || null,
         sortOrder: items.length,
       });
-      setItems(await normalizeRemote([...items, created]));
+      setItems(await normalizeRemote([...items, created], {}, reorderItem));
       setYoutubeForm(emptyForm);
       setShowYoutubeForm(false);
       setSuccess("Video de YouTube agregado.");
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo agregar el video.");
+      setError(editorialErrorMessage(err, "No se pudo agregar el video."));
     } finally {
       setSaving(false);
     }
   }
 
   async function saveEdit() {
-    if (!editing) return;
+    if (!editing || !editChanged) return;
     setSaving(true);
     setError(null);
     setSuccess(null);
 
     try {
-      const updated = await updateItem(editing.id, toInput(editing, editing.sortOrder));
+      const updated = await batch(({ updateItem }) => updateItem(editing.id, toInput(editing, editing.sortOrder)));
       setItems((current) => sortItems(current.map((item) => (item.id === updated.id ? updated : item))));
       setEditing(null);
       setSuccess("Item actualizado.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo guardar el item.");
+      setError(editorialErrorMessage(err, "No se pudo guardar el item."));
     } finally {
       setSaving(false);
     }
@@ -207,12 +232,16 @@ export default function MediaGalleryManager({
     setSuccess(null);
 
     try {
-      await deleteItem(item.id);
-      setItems(await normalizeRemote(items.filter((current) => current.id !== item.id)));
+      await batch(async ({ deleteItem, reorderItem }) => {
+        await deleteItem(item.id);
+        const remaining = items.filter((current) => current.id !== item.id);
+        setItems(remaining);
+        setItems(await normalizeRemote(remaining, {}, reorderItem));
+      });
       if (editing?.id === item.id) setEditing(null);
       setSuccess("Item eliminado.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo eliminar el item.");
+      setError(editorialErrorMessage(err, "No se pudo eliminar el item."));
     } finally {
       setSaving(false);
     }
@@ -232,10 +261,10 @@ export default function MediaGalleryManager({
     setSuccess(null);
 
     try {
-      setItems(await normalizeRemote(next.map((entry, entryIndex) => ({ ...entry, sortOrder: entryIndex })), { force: true }));
+      await batch(async ({ reorderItem }) => setItems(await normalizeRemote(next.map((entry, entryIndex) => ({ ...entry, sortOrder: entryIndex })), { force: true }, reorderItem)));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo reordenar la galeria.");
-      await reloadItems().catch(() => undefined);
+      setError(editorialErrorMessage(err, "No se pudo reordenar la galeria."));
+
     } finally {
       setSaving(false);
     }
@@ -246,9 +275,9 @@ export default function MediaGalleryManager({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h2 className={compact ? "text-sm font-semibold text-white" : "text-lg font-semibold text-white"}>{title}</h2>
-          <p className="mt-1 text-sm text-neutral-400">{description}</p>
+          <p className="mt-1 text-sm text-neutral-400">{readOnly ? "Imágenes y videos de YouTube asociados." : description}</p>
         </div>
-        <div className="flex flex-col gap-2 sm:flex-row">
+        {!readOnly && <div className="flex flex-col gap-2 sm:flex-row">
           <label className="inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-neutral-700 px-4 py-2 text-sm font-semibold text-neutral-100 hover:bg-neutral-800">
             <Upload className="h-4 w-4" />
             Agregar imagenes
@@ -276,20 +305,20 @@ export default function MediaGalleryManager({
             <LinkIcon className="h-4 w-4" />
             Agregar video de YouTube
           </button>
-        </div>
+        </div>}
       </div>
 
-      {(error || success) && (
+      {error && (
         <div
           className={`mt-4 rounded-lg border p-3 text-sm ${
-            error ? "border-red-800 bg-red-950/80 text-red-200" : "border-green-800 bg-green-950/80 text-green-200"
+            "border-red-800 bg-red-950/80 text-red-200"
           }`}
         >
-          {error || success}
+          {error}
         </div>
       )}
 
-      <div className={compact ? "mt-5 space-y-4" : "mt-5 grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]"}>
+      <div className={compact || readOnly ? "mt-5 space-y-4" : "mt-5 grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]"}>
         <div className="space-y-3">
           {loading ? (
             <div className="rounded-lg border border-neutral-800 bg-neutral-900/50 p-4 text-sm text-neutral-400">
@@ -327,7 +356,14 @@ export default function MediaGalleryManager({
                   <p className="mt-1 line-clamp-2 text-sm text-neutral-200">
                     {item.caption || item.altText || item.externalVideoId || "Sin epigrafe"}
                   </p>
-                  <div className="mt-3 flex flex-wrap gap-1.5">
+                  {!readOnly && <div className="mt-3 flex flex-wrap gap-1.5">
+                    {item.kind === "IMAGE" && <label className="cursor-pointer text-xs text-primary-light">Reemplazar imagen<input className="sr-only" type="file" accept="image/*" onChange={async (event) => {
+                      const file = event.target.files?.[0]; if (!file) return;
+                      setSaving(true); setError(null); setSuccess(null);
+                      try { const asset = await replaceImage(item, file); setItems((current) => current.map((i) => i.id === item.id ? { ...i, mediaAssetId: asset.id, url: asset.url } : i)); setEditing((current) => current?.id === item.id ? { ...current, mediaAssetId: asset.id, url: asset.url } : current); setSuccess("Imagen reemplazada."); }
+                      catch (error) { setError(error instanceof Error ? error.message : "No se pudo reemplazar la imagen."); }
+                      finally { setSaving(false); }
+                    }} /></label>}
                     <button type="button" disabled={saving || index === 0} onClick={() => move(item, -1)} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-700 text-neutral-200 hover:bg-neutral-800 disabled:opacity-40" aria-label="Subir item">
                       <ArrowUp className="h-4 w-4" />
                     </button>
@@ -348,15 +384,15 @@ export default function MediaGalleryManager({
                     <button type="button" disabled={saving} onClick={() => removeItem(item)} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-900/70 text-red-200 hover:bg-red-950/50 disabled:opacity-40" aria-label="Eliminar item">
                       <Trash2 className="h-4 w-4" />
                     </button>
-                  </div>
+                  </div>}
                 </div>
               </article>
             ))
           )}
         </div>
 
-        {(editing || showYoutubeForm) && (
-        <aside className="space-y-4 rounded-lg border border-neutral-800 bg-neutral-900/40 p-4">
+        {!readOnly && (editing || showYoutubeForm) && (
+        <aside ref={formRef} className="scroll-mt-24 space-y-4 rounded-lg border border-neutral-800 bg-neutral-900/40 p-4">
           {editing && (
             <div>
               <div className="flex items-center justify-between gap-3">
@@ -398,9 +434,9 @@ export default function MediaGalleryManager({
                     onChange={(event) => setEditing((current) => current && { ...current, caption: event.target.value })}
                   />
                 </label>
-                <button type="button" disabled={saving} onClick={saveEdit} className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-dark disabled:bg-neutral-700 disabled:text-neutral-400">
+                <button type="button" disabled={saving || !editChanged} onClick={saveEdit} className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-dark disabled:bg-neutral-700 disabled:text-neutral-400">
                   <Save className="h-4 w-4" />
-                  Guardar cambios
+                  {editing.kind === "IMAGE" ? "Guardar datos de la imagen" : "Guardar datos del video"}
                 </button>
               </div>
             </div>

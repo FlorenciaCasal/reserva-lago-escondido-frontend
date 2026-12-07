@@ -1,6 +1,7 @@
 // src/app/api/auth/login/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { publicFetch } from "@/app/api/_backend";
+import { safeLoginDestination, type AdminRole } from "@/lib/admin-access";
 
 // const COOKIE_NAME = "auth_token";
 
@@ -29,13 +30,12 @@ export async function POST(req: NextRequest) {
         });
     }
 
-    const data = JSON.parse(text) as { token: string};
+    const data = JSON.parse(text) as { token: string; role?: AdminRole };
 
     // Leer ?next del referer y SANITIZAR
     const referer = req.headers.get("referer") || "";
     const refUrl = new URL(referer || "http://localhost:3000/login");
-    const rawNext = refUrl.searchParams.get("next") || "/admin";
-    const next = rawNext.startsWith("/") ? rawNext : `/${rawNext}`;  // 👈 importante
+    const next = safeLoginDestination(refUrl.searchParams.get("next"), data.role ?? null);
 
     const res = NextResponse.redirect(new URL(next, req.url), { status: 303 });
 

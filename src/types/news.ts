@@ -31,6 +31,12 @@ export type News = {
   archivedAt?: string | null;
   createdAt?: string;
   updatedAt?: string;
+  editorialRevision?: number;
+  pendingEditorialProposal?: boolean;
+  createdById?: string | null;
+  createdByName?: string | null;
+  updatedById?: string | null;
+  updatedByName?: string | null;
   images?: NewsImage[];
   gallery?: MediaGalleryItem[];
 };
@@ -48,7 +54,12 @@ export type CreateNewsInput = {
   status: NewsStatus;
 };
 
-export type UpdateNewsInput = CreateNewsInput;
+export type UpdateNewsInput = CreateNewsInput & {
+  expectedRevision: number;
+  removeImage?: boolean;
+  removeVideo?: boolean;
+};
+export type AdminNews = News & { editorialRevision: number };
 
 export type NewsImageInput = {
   imageUrl: string;

@@ -6,7 +6,9 @@ import { Loader2, Save, Sparkles, Upload } from "lucide-react";
 import { createNews, generateNewsDraft, uploadNewsImage } from "@/services/news";
 import type { GenerateNewsInput, GeneratedNewsDraft, NewsStatus } from "@/types/news";
 import NewsWebPreview from "@/components/admin/news/NewsWebPreview";
-import AdminErrorNotification from "@/components/admin/AdminErrorNotification";
+import { useToast } from "@/components/ui/Toast";
+import { useConfirmDialog } from "@/components/admin/ConfirmDialog";
+import { canGenerateDraft, generationFingerprint, hasManualDraftChanges } from "@/lib/ai-generation-state";
 
 const inputClass =
   "w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 outline-none transition placeholder:text-neutral-500 focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60";
@@ -51,12 +53,19 @@ function slugify(value: string) {
 
 type Props = {
   isAdmin: boolean;
+  isManager?: boolean;
+  isEditor?: boolean;
 };
 
-export default function NewsAiForm({ isAdmin }: Props) {
+export default function NewsAiForm({ isAdmin, isManager = false, isEditor = false }: Props) {
+  const canPublish = isAdmin || isManager;
+  const toast = useToast();
   const router = useRouter();
+  const { confirm, dialog } = useConfirmDialog();
   const [input, setInput] = React.useState<GenerateNewsInput>(initialInput);
   const [draft, setDraft] = React.useState<GeneratedNewsDraft | null>(null);
+  const [lastGeneratedKey, setLastGeneratedKey] = React.useState<string | null>(null);
+  const [generatedBaseline, setGeneratedBaseline] = React.useState<GeneratedNewsDraft | null>(null);
   const [imageAssetId, setImageAssetId] = React.useState<string | null>(null);
   const [status, setStatus] = React.useState<NewsStatus>("DRAFT");
   const [editorialDate, setEditorialDate] = React.useState("");
@@ -65,6 +74,8 @@ export default function NewsAiForm({ isAdmin }: Props) {
   const [uploadingImage, setUploadingImage] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [success, setSuccess] = React.useState<string | null>(null);
+  React.useEffect(() => { if (error) toast(error, undefined, "error"); }, [error, toast]);
+  React.useEffect(() => { if (success) toast(success, undefined, "success"); }, [success, toast]);
 
   React.useEffect(() => {
     if (!success) return;
@@ -84,6 +95,9 @@ export default function NewsAiForm({ isAdmin }: Props) {
     Boolean(draft?.slug.trim()) &&
     !invalidImageUrl;
   const busy = generating || saving || uploadingImage;
+  const generationInput = { ...input, imageUrl: getPublicUrl(input.imageUrl) };
+  const generationKey = generationFingerprint(generationInput);
+  const canRequestGeneration = canGenerateDraft(canGenerate, busy, generationKey, lastGeneratedKey);
 
   function setInputField<K extends keyof GenerateNewsInput>(key: K, value: GenerateNewsInput[K]) {
     setInput((current) => ({ ...current, [key]: value }));
@@ -94,7 +108,7 @@ export default function NewsAiForm({ isAdmin }: Props) {
   }
 
   async function onImageFileChange(file?: File) {
-    if (!file) return;
+    if (!file || isEditor) return;
 
     setUploadingImage(true);
     setError(null);
@@ -121,18 +135,23 @@ export default function NewsAiForm({ isAdmin }: Props) {
   }
 
   async function onGenerate() {
-    if (!canGenerate) return;
+    if (!canRequestGeneration) return;
+    if (hasManualDraftChanges(draft, generatedBaseline) && !(await confirm({
+      title: "Regenerar borrador",
+      description: "Se perderán los cambios manuales del contenido generado. ¿Querés continuar?",
+      confirmLabel: "Regenerar",
+      destructive: true,
+    }))) return;
 
     setGenerating(true);
     setError(null);
     setSuccess(null);
 
     try {
-      const generated = await generateNewsDraft({
-        ...input,
-        imageUrl: getPublicUrl(input.imageUrl),
-      });
+      const generated = await generateNewsDraft(generationInput);
       setDraft(generated);
+      setGeneratedBaseline(generated);
+      setLastGeneratedKey(generationKey);
       setSuccess("Borrador generado. Revisalo y editalo antes de guardar.");
     } catch (err) {
       setError(getErrorMessage(err));
@@ -159,7 +178,7 @@ export default function NewsAiForm({ isAdmin }: Props) {
         videoUrl: null,
         videoAssetId: null,
         editorialDate: editorialDate || null,
-        status: isAdmin ? status : "DRAFT",
+        status: canPublish ? status : "DRAFT",
       });
       router.push(`/admin/novedades/${saved.id}/editar`);
     } catch (err) {
@@ -171,14 +190,7 @@ export default function NewsAiForm({ isAdmin }: Props) {
 
   return (
     <div className="space-y-5">
-      {error && <AdminErrorNotification message={error} onDismiss={() => setError(null)} />}
-      {!error && success && (
-        <div
-          className="fixed left-1/2 top-16 z-50 w-fit max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-xl border border-green-800 bg-green-950/95 p-4 text-sm text-green-200 shadow-2xl shadow-black/40 backdrop-blur-md sm:top-4 sm:max-w-3xl"
-        >
-          {success}
-        </div>
-      )}
+      {dialog}
 
       <section className="rounded-xl border border-neutral-800 bg-neutral-950">
         <div className="border-b border-neutral-800 px-4 py-4">
@@ -240,7 +252,7 @@ export default function NewsAiForm({ isAdmin }: Props) {
           </div>
 
           <aside className="space-y-4">
-            <label className="block space-y-2 rounded-lg border border-dashed border-neutral-700 p-3 text-sm text-neutral-300">
+            <label hidden={isEditor} className="block space-y-2 rounded-lg border border-dashed border-neutral-700 p-3 text-sm text-neutral-300">
               <span className="inline-flex items-center gap-2 font-semibold text-neutral-100">
                 <Upload className="h-4 w-4" />
                 Imagen principal
@@ -273,7 +285,7 @@ export default function NewsAiForm({ isAdmin }: Props) {
         <div className="flex justify-end border-t border-neutral-800 p-4">
           <button
             type="button"
-            disabled={!canGenerate || busy}
+            disabled={!canRequestGeneration}
             onClick={onGenerate}
             className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-dark disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-neutral-400 sm:w-auto"
           >
@@ -351,18 +363,18 @@ export default function NewsAiForm({ isAdmin }: Props) {
                     <span className="text-xs font-medium uppercase tracking-wide text-neutral-400">
                       Estado
                     </span>
-                    <select
+                    {isEditor ? <p className="rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100">Borrador</p> : <select
                       className={inputClass}
-                      disabled={busy || !isAdmin}
+                      disabled={busy}
                       value={status}
                       onChange={(event) => setStatus(event.target.value as NewsStatus)}
                     >
                       <option value="DRAFT">Borrador</option>
-                      {isAdmin && <option value="PUBLISHED">Publicado</option>}
-                    </select>
-                    {!isAdmin && (
+                      {canPublish && <option value="PUBLISHED">Publicado</option>}
+                    </select>}
+                    {isEditor && (
                       <p className="text-xs text-neutral-500">
-                        Los administradores limitados crean novedades como borrador.
+                        Un administrador podrá publicar esta novedad después de guardarla.
                       </p>
                     )}
                   </label>
@@ -406,7 +418,7 @@ export default function NewsAiForm({ isAdmin }: Props) {
         ) : (
           <div className="p-4">
             <div className="rounded-xl border border-dashed border-neutral-700 bg-neutral-900/40 p-6 text-sm leading-6 text-neutral-400">
-              Completa el brief y genera un borrador. Aca vas a poder editar titulo, resumen, contenido, slug y estado antes de guardar la novedad.
+              Completá el brief y generá un borrador. Después podrás editar título, resumen, contenido y dirección antes de guardar la novedad. {isEditor ? "Un administrador podrá publicarla." : "También podrás elegir su estado."}
             </div>
           </div>
         )}

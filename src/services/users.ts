@@ -6,7 +6,7 @@ export type UserDTO = {
     email: string;
     phone?: string;
     // role: "ADMIN" | "MANAGER" | "USER";
-    role: "ADMIN" | "MANAGER";
+    role: "ADMIN" | "MANAGER" | "EDITOR";
     enabled?: boolean;
     createdAt?: string;
     updatedAt?: string;
@@ -21,7 +21,7 @@ export type User = {
     email: string;
     phone?: string;
     // role: "ADMIN" | "MANAGER" | "USER";
-    role: "ADMIN" | "MANAGER";
+    role: "ADMIN" | "MANAGER" | "EDITOR";
     enabled?: boolean;
     createdAt?: string;
     updatedAt?: string;
@@ -34,7 +34,7 @@ export type CreateUserRequest = {
     phone?: string;
     password: string;
     // role?: "ADMIN" | "MANAGER" | "USER";   // si no lo mandás, el backend puede defaultear a USER
-    role?: "ADMIN" | "MANAGER";
+    role?: "ADMIN" | "MANAGER" | "EDITOR";
 };
 
 export type UpdateUserRequest = Partial<{
@@ -44,7 +44,7 @@ export type UpdateUserRequest = Partial<{
     phone?: string;
     password: string;
     // role: "ADMIN" | "MANAGER" | "USER";
-    role: "ADMIN" | "MANAGER";
+    role: "ADMIN" | "MANAGER" | "EDITOR";
     enabled: boolean;
 }>;
 

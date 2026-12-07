@@ -1,32 +1,9 @@
-import { backendFetch } from "@/app/api/_backend";
-import type { NextRequest } from "next/server";
+import { forwardEditorial } from "@/app/api/_editorial";
 
-const allowedActions = new Set([
-  "publish",
-  "unpublish",
-  "feature",
-  "unfeature",
-  "archive",
-]);
+type Context = { params: Promise<{ id: string; action: string }> };
 
-type Ctx = { params: Promise<{ id: string; action: string }> };
-
-export async function POST(_req: NextRequest, { params }: Ctx) {
+export async function POST(req: Request, { params }: Context) {
   const { id, action } = await params;
-
-  if (!allowedActions.has(action)) {
-    return Response.json({ error: "Acción no permitida" }, { status: 400 });
-  }
-
-  const resp = await backendFetch(`/api/admin/projects/${id}/${action}`, {
-    method: "POST",
-  });
-  const text = await resp.text();
-
-  return new Response(text, {
-    status: resp.status,
-    headers: {
-      "content-type": resp.headers.get("content-type") ?? "application/json",
-    },
-  });
+  if (!["publish","unpublish","feature","unfeature","archive","editorial-proposal"].includes(action)) return Response.json({ error: "Acción no permitida" }, { status: 400 });
+  return forwardEditorial(req, `/api/admin/projects/${encodeURIComponent(id)}/${encodeURIComponent(action)}`);
 }

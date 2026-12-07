@@ -1,6 +1,14 @@
 "use client";
 
 import React from "react";
+import { EditorialVersionProvider, useEditingCoordinator, useEditorialVersion } from "@/components/admin/EditorialVersionContext";
+import { formatAdminDateTime } from "@/lib/admin-date-time";
+import { useToast } from "@/components/ui/Toast";
+import EditorialReloadNotice from "@/components/admin/EditorialReloadNotice";
+import { EditorialHttpError, editorialErrorMessage } from "@/lib/editorial-http";
+import ContentUnavailable from "@/components/admin/ContentUnavailable";
+import OriginalEditorialLock, { useOriginalEditorialLock } from "@/components/admin/OriginalEditorialLock";
+import { uploadDraftMedia, attachDraftMedia } from "@/services/editorialProposals";
 import Link from "next/link";
 import { Eye, EyeOff, Save, Star } from "lucide-react";
 import ProjectAdvancesManager from "@/components/admin/projects/ProjectAdvancesManager";
@@ -14,8 +22,10 @@ import {
 } from "@/services/projects";
 import type { Project, ProjectStatus, UpdateProjectInput } from "@/types/project";
 
+type ProjectForm = Omit<UpdateProjectInput, "expectedRevision">;
+
 const inputClass =
-  "w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 outline-none transition placeholder:text-neutral-500 focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60";
+  "w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 outline-none transition placeholder:text-neutral-500 focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-90";
 
 type MainMediaType = "IMAGE" | "YOUTUBE";
 
@@ -57,7 +67,7 @@ function slugify(value: string) {
     .slice(0, 160);
 }
 
-function projectToForm(data: Project): UpdateProjectInput {
+function projectToForm(data: Project): ProjectForm {
   return {
     title: data.title,
     summary: data.summary,
@@ -76,7 +86,7 @@ function getMainMediaType(data: { videoUrl?: string | null }): MainMediaType {
   return getPublicUrl(data.videoUrl) ? "YOUTUBE" : "IMAGE";
 }
 
-function comparableForm(value: UpdateProjectInput) {
+function comparableForm(value: ProjectForm) {
   return {
     title: value.title,
     summary: value.summary,
@@ -91,17 +101,29 @@ function comparableForm(value: UpdateProjectInput) {
   };
 }
 
-export default function ProjectEditForm({ projectId }: { projectId: string }) {
+export default function ProjectEditForm(props: { projectId: string; isEditor?: boolean; readOnly?: boolean }) {
+  return <ProjectEditor key={props.projectId + String(props.isEditor) + String(props.readOnly)} {...props} />;
+}
+
+function ProjectEditor({ projectId, isEditor = false, readOnly = false }: { projectId: string; isEditor?: boolean; readOnly?: boolean }) {
+  const toast = useToast();
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [uploadingImage, setUploadingImage] = React.useState(false);
   const [project, setProject] = React.useState<Project | null>(null);
-  const [form, setForm] = React.useState<UpdateProjectInput | null>(null);
-  const [cleanForm, setCleanForm] = React.useState<UpdateProjectInput | null>(null);
+  const coordinator = useEditingCoordinator({ mode: isEditor ? "own-draft" : "direct", contentType: "PROJECT", contentId: projectId });
+  const versionState = useEditorialVersion(coordinator);
+  const [reloadKey, setReloadKey] = React.useState(0);
+  const editorialLock = useOriginalEditorialLock("PROJECT", project?.id, reloadKey);
+  const [form, setForm] = React.useState<ProjectForm | null>(null);
+  const [cleanForm, setCleanForm] = React.useState<ProjectForm | null>(null);
   const [mainMediaType, setMainMediaType] = React.useState<MainMediaType>("IMAGE");
   const [cleanMainMediaType, setCleanMainMediaType] = React.useState<MainMediaType>("IMAGE");
   const [error, setError] = React.useState<string | null>(null);
+  const [loadStatus, setLoadStatus] = React.useState<number | undefined>();
   const [success, setSuccess] = React.useState<string | null>(null);
+  React.useEffect(() => { if (error && project) toast(error, undefined, "error"); }, [error, project, toast]);
+  React.useEffect(() => { if (success) toast(success, undefined, "success"); }, [success, toast]);
 
   React.useEffect(() => {
     if (!success) return;
@@ -111,33 +133,55 @@ export default function ProjectEditForm({ projectId }: { projectId: string }) {
   }, [success]);
 
   React.useEffect(() => {
-    getAdminProject(projectId)
-      .then((data) => {
+
+    let active = true;
+    getAdminProject(projectId).then((data) => {
+      if (!active) return;
+      coordinator.replaceFromLoadedData(data.editorialRevision, () => {
         const nextForm = projectToForm(data);
-        const nextMediaType = getMainMediaType(data);
         setProject(data);
         setForm(nextForm);
         setCleanForm(nextForm);
+        const nextMediaType = getMainMediaType(data);
         setMainMediaType(nextMediaType);
         setCleanMainMediaType(nextMediaType);
-      })
-      .catch(() => setError("No se pudo cargar el proyecto."))
-      .finally(() => setLoading(false));
-  }, [projectId]);
+      });
+    }).catch((error) => { if (active) { setLoadStatus(error instanceof EditorialHttpError ? error.status : undefined); setError("No se pudo cargar el proyecto."); } })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [projectId, coordinator]);
+
+  async function reloadExplicitly() {
+    if (versionState.busy || saving || uploadingImage) return;
+    if (!readOnly && !window.confirm("¿Recargar los datos? Se reemplazarán todos los cambios locales de esta pantalla, incluidos los gestores.")) return;
+
+    setSaving(true);
+    try {
+      const data = await getAdminProject(projectId);
+      coordinator.replaceFromLoadedData(data.editorialRevision, () => {
+        const nextForm = projectToForm(data);
+        setProject(data);
+        setForm(nextForm);
+        setCleanForm(nextForm);
+        const nextMediaType = getMainMediaType(data);
+        setMainMediaType(nextMediaType);
+        setCleanMainMediaType(nextMediaType);
+      });
+      setReloadKey((key) => key + 1);
+      setError(null); setSuccess("Datos recargados.");
+    } catch (error) { setError(editorialErrorMessage(error, "No se pudo recargar el contenido.")); }
+    finally { setSaving(false); }
+  }
+
 
   if (loading) {
     return <div className="mx-auto max-w-7xl px-4 py-8 text-neutral-300">Cargando proyecto...</div>;
   }
 
   if (!form || !project) {
-    return (
-      <div className="mx-auto max-w-3xl px-4 py-8">
-        <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-6 text-neutral-300">
-          {error || "Proyecto no encontrado."}
-        </section>
-      </div>
-    );
+    return <ContentUnavailable type="proyecto" status={loadStatus} />;
   }
+
 
   const currentStatus = form.status ?? project.status;
   const imageUrl = getPublicUrl(form.imageUrl);
@@ -158,33 +202,41 @@ export default function ProjectEditForm({ projectId }: { projectId: string }) {
     form.slug.trim() &&
     !invalidImageUrl &&
     !hasInvalidMainYoutubeUrl;
+  const consulting = readOnly || editorialLock.readOnly || project.pendingEditorialProposal || (isEditor && project.status !== "DRAFT");
 
-  function setField<K extends keyof UpdateProjectInput>(key: K, value: UpdateProjectInput[K]) {
+  function setField<K extends keyof ProjectForm>(key: K, value: ProjectForm[K]) {
     setForm((current) => (current ? { ...current, [key]: value } : current));
   }
 
   async function onSave() {
     if (!form) return;
-    if (!canSave || !isDirty || saving) return;
+    if (readOnly || project?.pendingEditorialProposal || !canSave || !isDirty || saving || versionState.busy || versionState.blocked || editorialLock.readOnly) return;
 
     setSaving(true);
     setError(null);
     setSuccess(null);
 
     try {
-      const payload: UpdateProjectInput = {
+      const changedMediaType = mainMediaType !== cleanMainMediaType;
+      const nextImageId = changedMediaType && mainMediaType !== "IMAGE" ? null : form.imageAssetId ?? null;
+      const nextImageUrl = changedMediaType && mainMediaType !== "IMAGE" ? null : imageUrl;
+      const nextVideoId = changedMediaType && mainMediaType !== "YOUTUBE" ? null : form.videoAssetId ?? null;
+      const nextVideoUrl = changedMediaType && mainMediaType !== "YOUTUBE" ? null : videoUrl;
+      const payload: ProjectForm = {
         title: form.title,
         summary: form.summary,
         content: form.content,
         slug: form.slug,
-        imageAssetId: mainMediaType === "IMAGE" ? form.imageAssetId ?? null : null,
-        imageUrl: mainMediaType === "IMAGE" ? imageUrl : null,
-        videoAssetId: mainMediaType === "YOUTUBE" ? form.videoAssetId ?? null : null,
-        videoUrl: mainMediaType === "YOUTUBE" ? videoUrl : null,
+        imageAssetId: nextImageId,
+        imageUrl: nextImageUrl,
+        videoAssetId: nextVideoId,
+        videoUrl: nextVideoUrl,
+        removeImage: isEditor && Boolean(cleanForm?.imageAssetId || cleanForm?.imageUrl) && !nextImageId && !nextImageUrl,
+        removeVideo: isEditor && Boolean(cleanForm?.videoAssetId || cleanForm?.videoUrl) && !nextVideoId && !nextVideoUrl,
         featured: form.featured,
         status: form.status,
       };
-      const updated = await updateProject(projectId, payload);
+      const updated = await coordinator.run((context) => updateProject(projectId, { ...payload, expectedRevision: context.expectedRevision }, context));
       const nextForm = projectToForm(updated);
       const nextMediaType = getMainMediaType(updated);
       setProject(updated);
@@ -194,21 +246,28 @@ export default function ProjectEditForm({ projectId }: { projectId: string }) {
       setCleanMainMediaType(nextMediaType);
       setSuccess("Proyecto guardado correctamente.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo guardar el proyecto.");
+      setError(editorialErrorMessage(err, "No se pudo guardar el contenido."));
     } finally {
       setSaving(false);
     }
   }
 
   async function onMainImageFileChange(file?: File) {
-    if (!file) return;
+    if (!file || readOnly || project?.pendingEditorialProposal) return;
 
     setUploadingImage(true);
     setError(null);
     setSuccess(null);
 
     try {
-      const uploaded = await uploadProjectImage(file);
+      if (isEditor && !project) throw new Error("Guardá primero el borrador para habilitar la carga contextual.");
+      const uploaded = isEditor && project
+        ? await coordinator.sequence(async (step) => {
+          const uploaded = await step((context) => uploadDraftMedia("PROJECT", projectId, "IMAGE", file, context));
+          await step((context) => attachDraftMedia("PROJECT", projectId, { referenceKey: "project.image", mediaAssetId: uploaded.id }, context));
+          return uploaded;
+        })
+        : await coordinator.prepare(() => uploadProjectImage(file));
       setForm((current) =>
         current
           ? {
@@ -219,9 +278,11 @@ export default function ProjectEditForm({ projectId }: { projectId: string }) {
           : current
       );
       setMainMediaType("IMAGE");
-      setSuccess("Imagen subida. Guarda los datos del proyecto para asociarla definitivamente.");
+      if (isEditor) setCleanForm((current) => current && ({ ...current, imageAssetId: uploaded.id, imageUrl: uploaded.url }));
+      if (isEditor) setProject((current) => current && ({ ...current, imageAssetId: uploaded.id, imageUrl: uploaded.url }));
+      setSuccess(isEditor ? "Imagen principal guardada correctamente." : "Imagen subida. Guardá los datos del proyecto para asociarla definitivamente.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo subir la imagen.");
+      setError(editorialErrorMessage(err, "No se pudo subir la imagen."));
     } finally {
       setUploadingImage(false);
     }
@@ -239,6 +300,7 @@ export default function ProjectEditForm({ projectId }: { projectId: string }) {
   }
 
   return (
+    <EditorialVersionProvider value={coordinator}>
     <div className="mx-auto max-w-7xl space-y-6 px-2 py-4 sm:px-4">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -246,10 +308,10 @@ export default function ProjectEditForm({ projectId }: { projectId: string }) {
             Proyectos
           </p>
           <h1 className="mt-2 text-2xl font-semibold text-white sm:text-3xl">
-            Editar proyecto
+            {readOnly || project.pendingEditorialProposal || editorialLock.proposalId || (isEditor && project.status !== "DRAFT") ? "Consultar proyecto" : "Editar proyecto"}
           </h1>
           <p className="mt-2 text-sm text-neutral-400">
-            Gestiona información, estado, destacado y multimedia principal.
+            {readOnly || project.pendingEditorialProposal || editorialLock.proposalId || (isEditor && project.status !== "DRAFT") ? "Consultá la información y multimedia del proyecto." : isEditor ? "Editá tu borrador, sus documentos, avances y multimedia. Un administrador se encarga de publicarlo." : "Gestioná información, estado, destacado y multimedia principal."}
           </p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row">
@@ -275,23 +337,16 @@ export default function ProjectEditForm({ projectId }: { projectId: string }) {
             href="/admin/proyectos"
             className="inline-flex items-center justify-center rounded-lg border border-neutral-700 px-4 py-2.5 text-sm font-semibold text-neutral-100 hover:bg-neutral-800"
           >
-            Cancelar
+            {readOnly ? "Volver al listado" : "Cancelar"}
           </Link>
         </div>
       </header>
 
-      {(error || success) && (
-        <div
-          className={`fixed left-1/2 top-16 z-50 w-fit max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-xl border p-4 text-sm shadow-2xl shadow-black/40 backdrop-blur-md sm:top-4 sm:max-w-3xl ${
-            error
-              ? "border-red-800 bg-red-950/95 text-red-200"
-              : "border-green-800 bg-green-950/95 text-green-200"
-          }`}
-        >
-          {error || success}
-        </div>
-      )}
-
+      <EditorialReloadNotice blocked={versionState.blocked} busy={saving || versionState.busy} onReload={reloadExplicitly} href={`/proyectos/${project.slug}`} />
+      <OriginalEditorialLock {...editorialLock} pending={project.pendingEditorialProposal} onReload={reloadExplicitly} />
+      {project && <p className="text-sm text-neutral-400">Creado por: {project.createdByName || "Autor no disponible"}. Última modificación: {project.updatedByName || project.createdByName || "Autor no disponible"}.</p>}
+      {isEditor && project?.status !== "DRAFT" && <p className="text-sm text-amber-200">{project.pendingEditorialProposal || editorialLock.proposalId ? "Podés consultar el original, pero no modificarlo hasta que se resuelva la propuesta editorial pendiente." : "Consulta del original. Para proponer cambios sobre un contenido publicado, iniciá una propuesta desde el listado."}</p>}
+      <fieldset disabled={readOnly || editorialLock.readOnly || project.pendingEditorialProposal || (isEditor && project?.status !== "DRAFT")} className="contents">
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-4">
           <div className="space-y-5">
@@ -302,7 +357,7 @@ export default function ProjectEditForm({ projectId }: { projectId: string }) {
               <input
                 className={inputClass}
                 value={form.title}
-                disabled={saving || uploadingImage}
+                disabled={versionState.busy || saving || uploadingImage}
                 onChange={(event) => {
                   const title = event.target.value;
                   setForm((current) =>
@@ -325,7 +380,7 @@ export default function ProjectEditForm({ projectId }: { projectId: string }) {
               <textarea
                 className={`${inputClass} min-h-24 resize-y`}
                 value={form.summary}
-                disabled={saving || uploadingImage}
+                disabled={versionState.busy || saving || uploadingImage}
                 onChange={(event) => setField("summary", event.target.value)}
               />
             </label>
@@ -337,7 +392,7 @@ export default function ProjectEditForm({ projectId }: { projectId: string }) {
               <textarea
                 className={`${inputClass} min-h-80 resize-y leading-relaxed`}
                 value={form.content}
-                disabled={saving || uploadingImage}
+                disabled={versionState.busy || saving || uploadingImage}
                 onChange={(event) => setField("content", event.target.value)}
               />
             </label>
@@ -345,19 +400,19 @@ export default function ProjectEditForm({ projectId }: { projectId: string }) {
         </section>
 
         <aside className="space-y-6">
-          <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-4">
+          {!consulting && <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-4">
             <h2 className="text-sm font-semibold uppercase tracking-wide text-primary-light">
               Configuración
             </h2>
             <div className="mt-4 space-y-4">
-              <label className="block space-y-1">
+              <div className={`${consulting ? "hidden" : "block"} space-y-1`}>
                 <span className="text-xs font-medium uppercase tracking-wide text-neutral-400">
                   Estado
                 </span>
-                <select
+                {isEditor ? <p className="rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100">Borrador</p> : <select
                   className={inputClass}
                   value={currentStatus}
-                  disabled={saving || uploadingImage}
+                  disabled={versionState.busy || saving || uploadingImage}
                   onChange={(event) => setField("status", event.target.value as ProjectStatus)}
                 >
                   {projectStatusOptions[project.status].map((option) => (
@@ -365,21 +420,22 @@ export default function ProjectEditForm({ projectId }: { projectId: string }) {
                       {option.label}
                     </option>
                   ))}
-                </select>
-              </label>
+                </select>}
+                {isEditor && <p className="text-xs text-neutral-400">Un administrador podrá publicar este proyecto.</p>}
+              </div>
 
-              <label className="flex items-center gap-3 rounded-lg border border-neutral-800 bg-neutral-900 px-3 py-2 text-sm text-neutral-200">
+              {!isEditor && <label className={`${consulting ? "hidden" : "flex"} items-center gap-3 rounded-lg border border-neutral-800 bg-neutral-900 px-3 py-2 text-sm text-neutral-200`}>
                 <input
                   type="checkbox"
                   checked={Boolean(form.featured)}
-                  disabled={saving || uploadingImage || currentStatus === "ARCHIVED"}
+                  disabled={isEditor || versionState.busy || saving || uploadingImage || currentStatus === "ARCHIVED"}
                   onChange={(event) => setField("featured", event.target.checked)}
                 />
                 <Star className="h-4 w-4 text-primary-light" aria-hidden="true" />
                 Proyecto destacado
-              </label>
+              </label>}
             </div>
-          </section>
+          </section>}
 
           <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-4">
             <h2 className="text-sm font-semibold uppercase tracking-wide text-primary-light">
@@ -387,14 +443,14 @@ export default function ProjectEditForm({ projectId }: { projectId: string }) {
             </h2>
             <div className="mt-4 space-y-4">
 
-              <label className="block space-y-2">
+              <label className={`${consulting ? "hidden" : "block"} space-y-2`}>
                 <span className="text-xs font-medium uppercase tracking-wide text-neutral-400">
                   Medio principal
                 </span>
                 <div className="grid grid-cols-2 overflow-hidden rounded-lg border border-neutral-700 bg-neutral-950 p-1">
                   <button
                     type="button"
-                    disabled={saving || uploadingImage}
+                    disabled={versionState.busy || saving || uploadingImage}
                     onClick={() => setMainMediaType("IMAGE")}
                     className={`rounded-md px-3 py-2 text-sm font-semibold transition disabled:opacity-60 ${
                       mainMediaType === "IMAGE"
@@ -406,7 +462,7 @@ export default function ProjectEditForm({ projectId }: { projectId: string }) {
                   </button>
                   <button
                     type="button"
-                    disabled={saving || uploadingImage}
+                    disabled={versionState.busy || saving || uploadingImage}
                     onClick={() => setMainMediaType("YOUTUBE")}
                     className={`rounded-md px-3 py-2 text-sm font-semibold transition disabled:opacity-60 ${
                       mainMediaType === "YOUTUBE"
@@ -421,23 +477,23 @@ export default function ProjectEditForm({ projectId }: { projectId: string }) {
 
               {mainMediaType === "IMAGE" && (
                 <>
-                  <label className="block space-y-2">
+                  <label className={`${consulting ? "hidden" : "block"} space-y-2`}>
                     <span className="text-xs font-medium uppercase tracking-wide text-neutral-400">
                       Imagen principal
                     </span>
                     <input
                       type="file"
                       accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
-                      disabled={saving || uploadingImage}
+                      disabled={versionState.busy || saving || uploadingImage}
                       className="sr-only"
                       onChange={(event) => onMainImageFileChange(event.target.files?.[0])}
                     />
-                    <span className="inline-flex w-full cursor-pointer items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 px-4 py-2.5 text-sm font-semibold text-neutral-100 transition hover:bg-neutral-800 aria-disabled:pointer-events-none aria-disabled:opacity-60" aria-disabled={saving || uploadingImage}>
+                    <span className="inline-flex w-full cursor-pointer items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 px-4 py-2.5 text-sm font-semibold text-neutral-100 transition hover:bg-neutral-800 aria-disabled:pointer-events-none aria-disabled:opacity-60" aria-disabled={versionState.busy || saving || uploadingImage}>
                       {imageUrl ? "Cambiar imagen" : "Seleccionar imagen"}
                     </span>
                     {uploadingImage && <p className="text-xs text-neutral-400">Subiendo imagen...</p>}
                     {imageUrl && (
-                      <button type="button" disabled={saving || uploadingImage} onClick={clearMainImage} className="text-left text-xs font-semibold text-neutral-500 hover:text-red-200 disabled:opacity-50">Quitar imagen</button>
+                      <button type="button" disabled={versionState.busy || saving || uploadingImage} onClick={clearMainImage} className="text-left text-xs font-semibold text-neutral-500 hover:text-red-200 disabled:opacity-50">Quitar imagen</button>
                     )}
                   </label>
 
@@ -461,13 +517,13 @@ export default function ProjectEditForm({ projectId }: { projectId: string }) {
 
               {mainMediaType === "YOUTUBE" && (
                 <>
-                  <label className="block space-y-1">
+                  <label className={`${consulting ? "hidden" : "block"} space-y-1`}>
                     <span className="text-xs font-medium uppercase tracking-wide text-neutral-400">
                       Enlace de YouTube para video principal
                     </span>
                     <input
                       className={inputClass}
-                      disabled={saving || uploadingImage}
+                      disabled={versionState.busy || saving || uploadingImage}
                       value={!form.videoAssetId && videoUrl ? videoUrl : ""}
                       placeholder="https://www.youtube.com/watch?v=..."
                       onChange={(event) => {
@@ -510,8 +566,8 @@ export default function ProjectEditForm({ projectId }: { projectId: string }) {
                     </div>
                   )}
 
-                  {videoUrl && (
-                    <button type="button" disabled={saving || uploadingImage} onClick={clearMainVideo} className="text-left text-xs font-semibold text-neutral-500 hover:text-red-200 disabled:opacity-50">Quitar video</button>
+                  {videoUrl && !consulting && (
+                    <button type="button" disabled={versionState.busy || saving || uploadingImage} onClick={clearMainVideo} className="text-left text-xs font-semibold text-neutral-500 hover:text-red-200 disabled:opacity-50">Quitar video</button>
                   )}
                 </>
               )}
@@ -526,18 +582,18 @@ export default function ProjectEditForm({ projectId }: { projectId: string }) {
               <input
                 className={inputClass}
                 value={form.slug}
-                disabled={saving || uploadingImage}
+                disabled={versionState.busy || saving || uploadingImage}
                 onChange={(event) => setField("slug", slugify(event.target.value))}
               />
             </label>
           </section>
-          <section className="rounded-xl border border-primary/40 bg-primary/10 p-3">
+          <section hidden={readOnly} className="rounded-xl border border-primary/40 bg-primary/10 p-3">
             <p className="mb-3 text-xs leading-5 text-neutral-300">
               Guarda aca los datos principales. Galeria, documentos y avances se guardan desde sus propias secciones.
             </p>
             <button
               type="button"
-              disabled={!canSave || !isDirty || saving || uploadingImage}
+              disabled={versionState.blocked || versionState.busy || !canSave || !isDirty || saving || uploadingImage}
               onClick={onSave}
               className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-primary/10 transition hover:bg-primary-dark disabled:bg-neutral-700 disabled:text-neutral-400 disabled:shadow-none"
             >
@@ -553,16 +609,20 @@ export default function ProjectEditForm({ projectId }: { projectId: string }) {
           {currentStatus === "PUBLISHED" ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
           {projectStatusOptions[currentStatus][0]?.label ?? currentStatus}
         </span>
-        <span>Ultima actualización: {project.updatedAt ? new Date(project.updatedAt).toLocaleString("es-AR") : "-"}</span>
+        <span>Última modificación: {formatAdminDateTime(project.updatedAt)}</span>
       </div>
 
-      <div className="rounded-xl border border-neutral-800 bg-neutral-950/70 p-4 text-sm leading-6 text-neutral-300">
+      {!readOnly && <div className="rounded-xl border border-neutral-800 bg-neutral-950/70 p-4 text-sm leading-6 text-neutral-300">
         Estas secciones se guardan por separado: usa los botones de galería, documentos y avances para crear, editar, ordenar o eliminar cada elemento.
-      </div>
+      </div>}
 
-      <ProjectGalleryManager projectId={projectId} />
-      <ProjectDocumentsManager projectId={projectId} />
-      <ProjectAdvancesManager projectId={projectId} />
+      <fieldset key={reloadKey} disabled={saving || uploadingImage || versionState.busy || versionState.blocked} className="contents">
+      <ProjectGalleryManager projectId={projectId} readOnly={consulting} />
+      <ProjectDocumentsManager projectId={projectId} readOnly={consulting} />
+      <ProjectAdvancesManager projectId={projectId} readOnly={consulting} />
+      </fieldset>
+      </fieldset>
     </div>
+    </EditorialVersionProvider>
   );
 }

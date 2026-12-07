@@ -1,43 +1,13 @@
-import { backendFetch } from "@/app/api/_backend";
-import type { NextRequest } from "next/server";
+import { forwardEditorial } from "@/app/api/_editorial";
 
-type Params = { params: Promise<{ id: string; imageId: string }> };
+type Context = { params: Promise<{ id: string; imageId: string }> };
 
-export async function PUT(req: NextRequest, { params }: Params) {
+export async function PUT(req: Request, { params }: Context) {
   const { id, imageId } = await params;
-  const body = await req.text();
-  const resp = await backendFetch(
-    `/api/admin/news/${encodeURIComponent(id)}/images/${encodeURIComponent(imageId)}`,
-    {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body,
-    }
-  );
-
-  const text = await resp.text();
-  return new Response(text, {
-    status: resp.status,
-    headers: {
-      "content-type": resp.headers.get("content-type") ?? "application/json",
-    },
-  });
+  return forwardEditorial(req, `/api/admin/news/${encodeURIComponent(id)}/images/${encodeURIComponent(imageId)}`);
 }
 
-export async function DELETE(_req: NextRequest, { params }: Params) {
+export async function DELETE(req: Request, { params }: Context) {
   const { id, imageId } = await params;
-  const resp = await backendFetch(
-    `/api/admin/news/${encodeURIComponent(id)}/images/${encodeURIComponent(imageId)}`,
-    {
-      method: "DELETE",
-    }
-  );
-
-  const text = await resp.text();
-  return new Response(text, {
-    status: resp.status,
-    headers: {
-      "content-type": resp.headers.get("content-type") ?? "application/json",
-    },
-  });
+  return forwardEditorial(req, `/api/admin/news/${encodeURIComponent(id)}/images/${encodeURIComponent(imageId)}`);
 }

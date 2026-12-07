@@ -1,11 +1,15 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { listUsers, createUser, deleteUser, updateUser, type User } from "@/services/users";
 import { useToast } from "@/components/ui/Toast";
+import { formatAdminDateTime } from "@/lib/admin-date-time";
 import { ApiError } from "@/services/users";
 import { Trash2, Pencil } from "lucide-react";
 import { formSchema } from "@/schemas/formSchema";
 import * as yup from "yup";
+import { USER_ROLE_LABELS } from "@/lib/admin-access";
+import { createSubmissionGate } from "@/lib/submission-gate";
+import { canCreateUser, canSaveUserChanges } from "@/lib/user-form-state";
 
 type FieldErrors = {
     nombre?: string;
@@ -36,21 +40,24 @@ export default function AdminUsersPage() {
     const [email, setEmail] = useState("");
     const [pwd, setPwd] = useState("");
     const [creating, setCreating] = useState(false);
-    const [role, setRole] = useState<"ADMIN" | "MANAGER">("MANAGER");
+    const [role, setRole] = useState<"ADMIN" | "MANAGER" | "EDITOR">("EDITOR");
     const [editingUser, setEditingUser] = useState<User | null>(null);
     const [editFirst, setEditFirst] = useState("");
     const [editLast, setEditLast] = useState("");
     const [editPhone, setEditPhone] = useState("");
     const [editEmail, setEditEmail] = useState("");
-    const [editRole, setEditRole] = useState<"ADMIN" | "MANAGER">("MANAGER");
+    const [editRole, setEditRole] = useState<"ADMIN" | "MANAGER" | "EDITOR">("MANAGER");
     const [savingEdit, setSavingEdit] = useState(false);
     const [pwdError, setPwdError] = useState<string | null>(null);
+    const createGate = useRef(createSubmissionGate());
+    const editGate = useRef(createSubmissionGate());
 
 
-    const roleLabel =
-        role === "ADMIN"
-            ? "Admin completo"
-            : "Admin operativo (solo reservas)";
+    const roleLabel = USER_ROLE_LABELS[role];
+    const createEnabled = !creating && !savingEdit && canCreateUser({ firstName, lastName, email, phone, role }, pwd);
+    const editEnabled = !!editingUser && !creating && !savingEdit && canSaveUserChanges(editingUser, {
+        firstName: editFirst, lastName: editLast, email: editEmail, phone: editPhone, role: editRole,
+    });
 
     useEffect(() => {
         (async () => {
@@ -78,7 +85,8 @@ export default function AdminUsersPage() {
 
     async function onSaveEdit(e: React.FormEvent) {
         e.preventDefault();
-        if (!editingUser) return;
+        if (!editingUser || !editEnabled) return;
+        await editGate.current(setSavingEdit, async () => {
 
         const dataForValidation = {
             nombre: editFirst,
@@ -96,13 +104,11 @@ export default function AdminUsersPage() {
                 await formSchema.validateAt("telefono", dataForValidation);
             }
 
-            setSavingEdit(true);
-
             const updated = await updateUser(editingUser.id, {
                 firstName: editFirst.trim(),
                 lastName: editLast.trim(),
                 email: editEmail.trim().toLowerCase(),
-                phone: editPhone || undefined,
+                phone: editPhone,
                 role: editRole,
             });
 
@@ -117,14 +123,14 @@ export default function AdminUsersPage() {
             } else {
                 toast("Error actualizando usuario");
             }
-        } finally {
-            setSavingEdit(false);
         }
+        });
     }
 
 
     async function onCreate(e: React.FormEvent) {
         e.preventDefault();
+        await createGate.current(setCreating, async () => {
         setErrors({});
         setPwdError(null);
         const dataForValidation = {
@@ -148,7 +154,6 @@ export default function AdminUsersPage() {
                 return;
             }
 
-            setCreating(true);
             const u = await createUser({
                 firstName: firstName.trim(),
                 lastName: lastName.trim(),
@@ -168,7 +173,7 @@ export default function AdminUsersPage() {
             setEmail("");
             setPhone("");
             setPwd("");
-            setRole("MANAGER");
+            setRole("EDITOR");
             toast("Usuario creado");
         } catch (err) {
             if (err instanceof yup.ValidationError) {
@@ -186,6 +191,7 @@ export default function AdminUsersPage() {
 
             toast("No se pudo crear el usuario");
         }
+        });
     }
 
     async function onDelete(id: string) {
@@ -238,10 +244,11 @@ export default function AdminUsersPage() {
                             <select
                                 className="w-full rounded-md bg-neutral-800 border border-neutral-700 px-3 py-2"
                                 value={editRole}
-                                onChange={(e) => setEditRole(e.target.value as "ADMIN" | "MANAGER")}
+                                onChange={(e) => setEditRole(e.target.value as "ADMIN" | "MANAGER" | "EDITOR")}
                             >
-                                <option value="ADMIN">Admin completo</option>
-                                <option value="MANAGER">Admin operativo</option>
+                                <option value="ADMIN">{USER_ROLE_LABELS.ADMIN}</option>
+                                <option value="MANAGER">{USER_ROLE_LABELS.MANAGER}</option>
+                                <option value="EDITOR">{USER_ROLE_LABELS.EDITOR}</option>
                             </select>
 
                             <div className="flex justify-end gap-3 mt-4">
@@ -256,7 +263,7 @@ export default function AdminUsersPage() {
                                 <button
                                     type="submit"
                                     className="px-4 py-2 rounded-md bg-white text-gray-900"
-                                    disabled={savingEdit}
+                                    disabled={!editEnabled}
                                 >
                                     {savingEdit ? "Guardando..." : "Guardar"}
                                 </button>
@@ -386,11 +393,12 @@ ${pwdError ? "border border-red-500" : "border border-neutral-700"}`}
                             <select
                                 className="w-full rounded-md bg-neutral-900 border border-neutral-700 px-0 sm:px-3 py-2 outline-none cursor-pointer"
                                 value={role}
-                                onChange={(e) => setRole(e.target.value as "ADMIN" | "MANAGER")}
+                                onChange={(e) => setRole(e.target.value as "ADMIN" | "MANAGER" | "EDITOR")}
                                 title={roleLabel}
                             >
-                                <option value="ADMIN" title="Admin completo">Admin completo</option>
-                                <option value="MANAGER" title="Admin operativo (solo reservas)">Admin operativo (solo reservas)</option>
+                                <option value="ADMIN" title={USER_ROLE_LABELS.ADMIN}>{USER_ROLE_LABELS.ADMIN}</option>
+                                <option value="MANAGER" title={USER_ROLE_LABELS.MANAGER}>{USER_ROLE_LABELS.MANAGER}</option>
+                                <option value="EDITOR" title={USER_ROLE_LABELS.EDITOR}>{USER_ROLE_LABELS.EDITOR}</option>
                             </select>
                         </div>
                     </div>
@@ -398,7 +406,7 @@ ${pwdError ? "border border-red-500" : "border border-neutral-700"}`}
                     <div className="flex justify-end">
                         <button
                             type="submit"
-                            disabled={creating}
+                            disabled={!createEnabled}
                             className="rounded-md bg-white text-gray-900 px-4 py-2 disabled:opacity-40"
                         >
                             {creating ? "Creando..." : "Crear usuario"}
@@ -432,8 +440,8 @@ ${pwdError ? "border border-red-500" : "border border-neutral-700"}`}
                                             <td className="px-4 py-2">{u.name}</td>
                                             <td className="px-4 py-2">{u.email}</td>
                                             <td className="px-4 py-2">{u.phone ?? "-"}</td>
-                                            <td className="px-4 py-2">{u.role}</td>
-                                            <td className="px-4 py-2">{u.createdAt ? new Date(u.createdAt).toLocaleString() : "-"}</td>
+                                            <td className="px-4 py-2">{USER_ROLE_LABELS[u.role]}</td>
+                                            <td className="px-4 py-2">{formatAdminDateTime(u.createdAt)}</td>
                                             <td className="px-4 py-2">
                                                 <div className="flex items-center justify-center gap-3">
                                                     <button

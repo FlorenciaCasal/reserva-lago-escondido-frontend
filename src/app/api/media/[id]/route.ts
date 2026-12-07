@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import type { NextRequest } from "next/server";
+import { protectAuthenticatedMedia } from "@/app/api/_editorial-response";
 
 const BACKEND = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
 const FORWARDED_RESPONSE_HEADERS = [
@@ -10,6 +11,7 @@ const FORWARDED_RESPONSE_HEADERS = [
   "cache-control",
   "etag",
   "last-modified",
+  "vary",
 ] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -41,6 +43,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   if (!responseHeaders.has("cache-control")) {
     responseHeaders.set("cache-control", "no-store");
   }
+  protectAuthenticatedMedia(responseHeaders, Boolean(token), resp.status);
 
   return new Response(resp.body, {
     status: resp.status,
