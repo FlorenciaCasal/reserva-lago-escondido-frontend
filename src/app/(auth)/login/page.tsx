@@ -2,6 +2,7 @@
 import React, { useState } from "react";
 import { useForm } from "react-hook-form";
 import * as yup from "yup";
+import Link from "next/link";
 import { yupResolver } from "@hookform/resolvers/yup";
 
 
@@ -27,7 +28,22 @@ const schema = yup
 
 export default function LoginPage() {
   const [showPwd, setShowPwd] = useState(false);
+  const [resetAvailable, setResetAvailable] = useState(false);
+  React.useEffect(() => {
+    fetch("/api/auth/password-reset/availability", { cache: "no-store" })
+      .then((response) => response.ok ? response.json() : { enabled: false })
+      .then((value) => setResetAvailable(value.enabled === true))
+      .catch(() => setResetAvailable(false));
+  }, []);
   const [errorMsg, setErrorMsg] = useState("");
+  React.useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("session") === "expired") {
+      setErrorMsg("Tu sesión dejó de ser válida. Iniciá sesión nuevamente.");
+      const url = new URL(window.location.href);
+      url.searchParams.delete("session");
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
+  }, []);
   // const router = useRouter();
 
   const {
@@ -138,9 +154,9 @@ export default function LoginPage() {
             </div>
 
             <div className="flex items-center justify-between">
-              {/* <Link href="/forgot" className="text-xs text-neutral-400 hover:text-neutral-200">
+              {resetAvailable && <Link href="/recuperar-contrasena" className="text-xs text-amber-300 underline hover:text-amber-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-300">
                 ¿Olvidaste tu contraseña?
-              </Link> */}
+              </Link>}
             </div>
 
             <button

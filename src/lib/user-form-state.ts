@@ -1,5 +1,6 @@
 import { formSchema } from "@/schemas/formSchema";
 import type { UserRole } from "@/lib/admin-access";
+import { validNewPassword } from "@/lib/password-reset";
 
 export type UserFields = {
   firstName: string;
@@ -23,7 +24,7 @@ function validFields(fields: UserFields): boolean {
 }
 
 export function canCreateUser(fields: UserFields, password: string): boolean {
-  return validFields(fields) && password.length >= 8;
+  return validFields(fields) && validNewPassword(password);
 }
 
 export function canSaveUserChanges(original: UserFields, current: UserFields): boolean {

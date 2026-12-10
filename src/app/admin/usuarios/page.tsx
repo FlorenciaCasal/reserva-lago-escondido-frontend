@@ -153,6 +153,10 @@ export default function AdminUsersPage() {
                 setPwdError("La contraseña debe tener al menos 8 caracteres");
                 return;
             }
+            if (pwd.length > 128 || new TextEncoder().encode(pwd).length > 72) {
+                setPwdError("La contraseña no puede superar 72 bytes UTF-8");
+                return;
+            }
 
             const u = await createUser({
                 firstName: firstName.trim(),
