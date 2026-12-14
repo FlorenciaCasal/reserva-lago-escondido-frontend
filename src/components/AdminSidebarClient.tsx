@@ -93,15 +93,15 @@ export default function AdminSidebarClient({
                         <h1 className="text-base font-medium">Secciones</h1>
                         <div className="h-12 flex items-center gap-x-6  ml-auto">
 
-                            {!isEditor && <Link href="/admin/reservas"
+                            <Link href="/admin/reservas"
                                 className={`px-3 py-2 rounded-lg text-sm hover:bg-neutral-800 ${pathname === "/admin/reservas" ? "bg-neutral-800 text-white" : "text-neutral-300"}`}>
                                 Reservas
-                            </Link>}
+                            </Link>
 
-                            {!isEditor && <Link href="/admin/calendario"
+                            <Link href="/admin/calendario"
                                 className={`px-3 py-2 rounded-lg text-sm hover:bg-neutral-800 ${pathname === "/admin/calendario" ? "bg-neutral-800 text-white" : "text-neutral-300"}`}>
                                 Calendario
-                            </Link>}
+                            </Link>
                             {isAdmin && (
                                 <Link href="/admin/usuarios"
                                     className={`px-3 py-2 rounded-lg text-sm hover:bg-neutral-800 ${pathname === "/admin/usuarios" ? "bg-neutral-800 text-white" : "text-neutral-300"}`}>
@@ -175,23 +175,23 @@ export default function AdminSidebarClient({
 
                     <nav>
                         <ul className="space-y-1 text-neutral-200 text-sm">
-                            {!isEditor && <li>
+                            <li>
                                 <Link
                                     href="/admin/reservas"
                                     className={`block rounded-xl px-3 py-2 hover:bg-neutral-800 ${pathname === "/admin/reservas" ? "bg-neutral-900" : ""}`}
                                 >
                                     Reservas
                                 </Link>
-                            </li>}
+                            </li>
 
-                            {!isEditor && <li>
+                            <li>
                                 <Link
                                     href="/admin/calendario"
                                     className={`block rounded-xl px-3 py-2 hover:bg-neutral-800 ${pathname === "/admin/calendario" ? "bg-neutral-900" : ""}`}
                                 >
                                     Calendario
                                 </Link>
-                            </li>}
+                            </li>
 
                             <li>
                                 <Link

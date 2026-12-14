@@ -15,6 +15,7 @@ export type AdminPage = "dashboard" | "users" | "calendar" | "reservations" | "h
 
 export function canViewAdminPage(role: AdminRole, page: AdminPage): boolean {
   if (page === "users") return role === "ROLE_ADMIN";
+  if (page === "calendar" || page === "reservations") return role !== null;
   return role === "ROLE_ADMIN" || role === "ROLE_MANAGER";
 }
 

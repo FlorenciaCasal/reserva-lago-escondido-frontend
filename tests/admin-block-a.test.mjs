@@ -20,7 +20,8 @@ function load(relative) {
   instance.filename = filename;
   instance.paths = Module._nodeModulePaths(path.dirname(filename));
   instance.require = (name) => name === "next/navigation"
-    ? { redirect: (destination) => { throw new Error(`REDIRECT:${destination}`); }, useRouter: () => ({ push: () => {} }) }
+    ? { redirect: (destination) => { throw new Error(`REDIRECT:${destination}`); }, useRouter: () => ({ push: () => {} }), usePathname: () => "/admin/novedades", useSearchParams: () => new URLSearchParams() }
+    : name === "next/link" ? ({ href, children, ...props }) => React.createElement("a", { href, ...props }, children)
     : name === "@/lib/auth" ? { getAuthInfo: async () => ({ role: currentRole, isAdmin: currentRole === "ROLE_ADMIN", isAdminLimit: currentRole === "ROLE_MANAGER", isEditor: currentRole === "ROLE_EDITOR" }) }
     : name === "@/components/admin/projects/ProjectEditForm" || name === "@/components/admin/news/NewsEditForm" ? { __esModule: true, default: () => null }
     : name.startsWith("@/") ? load(`src/${name.slice(2)}${fs.existsSync(path.resolve(`src/${name.slice(2)}.ts`)) ? ".ts" : ".tsx"}`)
@@ -33,6 +34,7 @@ function load(relative) {
 
 const { USER_ROLE_LABELS, adminLanding, canViewAdminPage, safeLoginDestination } = load("src/lib/admin-access.ts");
 const { requireAdminPage } = load("src/lib/require-admin-page.ts");
+const AdminSidebarClient = load("src/components/AdminSidebarClient.tsx").default;
 const { createSubmissionGate } = load("src/lib/submission-gate.ts");
 const { canCreateUser, canSaveUserChanges } = load("src/lib/user-form-state.ts");
 const { dismissRestrictedAccess } = load("src/lib/access-notice.ts");
@@ -148,7 +150,8 @@ test("server guard blocks direct URL render by role and redirects to an allowed 
   for (const role of ["ROLE_ADMIN", "ROLE_MANAGER", "ROLE_EDITOR"]) {
     currentRole = role;
     for (const page of ["dashboard", "users", "calendar", "reservations", "home", "preserve"]) {
-      const allowed = role === "ROLE_ADMIN" || (role === "ROLE_MANAGER" && page !== "users");
+      const allowed = role === "ROLE_ADMIN" || (role === "ROLE_MANAGER" && page !== "users")
+        || (role === "ROLE_EDITOR" && (page === "calendar" || page === "reservations"));
       assert.equal(canViewAdminPage(role, page), allowed);
       if (allowed) await assert.doesNotReject(requireAdminPage(page));
       else await assert.rejects(requireAdminPage(page), new RegExp(`REDIRECT:${adminLanding(role)}\\?acceso=restringido`));
@@ -156,6 +159,15 @@ test("server guard blocks direct URL render by role and redirects to an allowed 
   }
   currentRole = null;
   await assert.rejects(requireAdminPage("users"), /REDIRECT:\/login/);
+});
+
+test("editor navigation shows reservations and calendar on desktop and mobile without other restricted sections", () => {
+  const html = renderToStaticMarkup(React.createElement(AdminSidebarClient, {
+    isAdmin: false, isAdminLimit: false, isEditor: true, children: React.createElement("div"),
+  }));
+  assert.equal((html.match(/href="\/admin\/reservas"/g) ?? []).length, 2);
+  assert.equal((html.match(/href="\/admin\/calendario"/g) ?? []).length, 2);
+  assert.doesNotMatch(html, /href="\/admin\/(usuarios|home|preservar)"/);
 });
 
 test("Home and Conservar layouts refuse to render for Editor but allow Admin and Manager", async () => {
