@@ -5,7 +5,8 @@ import { useScrollToOpenedForm } from "@/components/admin/useScrollToOpenedForm"
 import { editorialErrorMessage } from "@/lib/editorial-http";
 import { useToast } from "@/components/ui/Toast";
 import { useProposalPendingChanges } from "@/components/admin/ProposalPendingChanges";
-import { ArrowDown, ArrowUp, ImageIcon, LinkIcon, Pencil, Plus, Save, Trash2, Upload, X } from "lucide-react";
+import { createSubmissionGate } from "@/lib/submission-gate";
+import { ArrowDown, ArrowUp, ImageIcon, LinkIcon, Loader2, Pencil, Plus, Save, Trash2, Upload, X } from "lucide-react";
 import type { MediaAsset, MediaGalleryItem, MediaGalleryItemInput } from "@/types/project";
 
 const inputClass =
@@ -65,6 +66,31 @@ function toInput(item: MediaGalleryItem, sortOrder: number): MediaGalleryItemInp
   };
 }
 
+export async function uploadGalleryImages(
+  selected: File[],
+  existing: MediaGalleryItem[],
+  operations: Pick<Props, "uploadImage" | "createItem">,
+  onCreated: (items: MediaGalleryItem[]) => void,
+) {
+  let next = [...existing];
+  let firstCreated: MediaGalleryItem | null = null;
+  for (const file of selected) {
+    const uploaded = await operations.uploadImage(file);
+    const created = await operations.createItem({
+      kind: "IMAGE",
+      sourceType: "MEDIA_ASSET",
+      mediaAssetId: uploaded.id,
+      altText: null,
+      caption: null,
+      sortOrder: next.length,
+    });
+    firstCreated = firstCreated ?? created;
+    next = [...next, created];
+    onCreated(next);
+  }
+  return { items: next, firstCreated };
+}
+
 export function mediaGalleryMetadataChanged(current: MediaGalleryItem | null, confirmed: MediaGalleryItem | null) {
   return Boolean(current && confirmed && (
     (current.caption ?? "") !== (confirmed.caption ?? "") ||
@@ -84,6 +110,7 @@ export default function MediaGalleryManager({
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [uploading, setUploading] = React.useState(false);
+  const uploadGate = React.useRef(createSubmissionGate());
   const [editing, setEditing] = React.useState<MediaGalleryItem | null>(null);
   const [showYoutubeForm, setShowYoutubeForm] = React.useState(false);
   const formRef = useScrollToOpenedForm(Boolean(editing || showYoutubeForm), editing?.id ?? (showYoutubeForm ? "youtube" : null));
@@ -139,44 +166,26 @@ export default function MediaGalleryManager({
     return sortItems(normalized);
   }
 
-  async function onUploadImages(files?: FileList | null) {
-    const selected = Array.from(files ?? []);
+  async function onUploadImages(selected: File[]) {
     if (selected.length === 0) return;
 
-    setUploading(true);
-    setError(null);
-    setSuccess(null);
-
     try {
-      await batch(async ({ uploadImage, createItem, reorderItem }) => {
-      let next = [...items];
-      let firstCreated: MediaGalleryItem | null = null;
-      for (const file of selected) {
-        const uploaded = await uploadImage(file);
-        const created = await createItem({
-          kind: "IMAGE",
-          sourceType: "MEDIA_ASSET",
-          mediaAssetId: uploaded.id,
-          altText: null,
-          caption: null,
-          sortOrder: next.length,
+      await uploadGate.current(setUploading, async () => {
+        setError(null);
+        setSuccess(null);
+        await batch(async ({ uploadImage, createItem, reorderItem }) => {
+          const { items: next, firstCreated } = await uploadGalleryImages(selected, items, { uploadImage, createItem }, setItems);
+          const normalized = await normalizeRemote(next, {}, reorderItem);
+          setItems(normalized);
+          if (firstCreated) {
+            setEditing(normalized.find((item) => item.id === firstCreated.id) ?? firstCreated);
+            setShowYoutubeForm(false);
+          }
+          setSuccess(selected.length === 1 ? "Imagen agregada." : "Imagenes agregadas.");
         });
-        firstCreated = firstCreated ?? created;
-        next = [...next, created];
-        setItems(next);
-      }
-      const normalized = await normalizeRemote(next, {}, reorderItem);
-      setItems(normalized);
-      if (firstCreated) {
-        setEditing(normalized.find((item) => item.id === firstCreated?.id) ?? firstCreated);
-        setShowYoutubeForm(false);
-      }
-      setSuccess(selected.length === 1 ? "Imagen agregada." : "Imagenes agregadas.");
       });
     } catch (err) {
       setError(imageUploadErrorMessage(err));
-    } finally {
-      setUploading(false);
     }
   }
 
@@ -239,7 +248,7 @@ export default function MediaGalleryManager({
         setItems(await normalizeRemote(remaining, {}, reorderItem));
       });
       if (editing?.id === item.id) setEditing(null);
-      setSuccess("Item eliminado.");
+      setSuccess("Ítem eliminado.");
     } catch (err) {
       setError(editorialErrorMessage(err, "No se pudo eliminar el item."));
     } finally {
@@ -278,7 +287,7 @@ export default function MediaGalleryManager({
           <p className="mt-1 text-sm text-neutral-400">{readOnly ? "Imágenes y videos de YouTube asociados." : description}</p>
         </div>
         {!readOnly && <div className="flex flex-col gap-2 sm:flex-row">
-          <label className="inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-neutral-700 px-4 py-2 text-sm font-semibold text-neutral-100 hover:bg-neutral-800">
+          <label className={`inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-neutral-700 px-4 py-2 text-sm font-semibold text-neutral-100 ${saving || uploading ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-neutral-800"}`}>
             <Upload className="h-4 w-4" />
             Agregar imagenes
             <input
@@ -287,11 +296,21 @@ export default function MediaGalleryManager({
               accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
               disabled={saving || uploading}
               className="sr-only"
-              onChange={(event) => onUploadImages(event.target.files)}
+              onChange={(event) => {
+                const selected = Array.from(event.currentTarget.files ?? []);
+                event.currentTarget.value = "";
+                void onUploadImages(selected);
+              }}
             />
           </label>
-          <p className="max-w-xs text-xs leading-5 text-neutral-500 sm:self-center">
-            Formatos admitidos: JPG, PNG, WebP, HEIC y HEIF. Límite predeterminado: 20 MiB por imagen.
+          <p className="grid max-w-xs text-xs leading-5 text-neutral-500 sm:self-center">
+            <span className={`col-start-1 row-start-1 ${uploading ? "invisible" : ""}`}>
+              Formatos admitidos: JPG, PNG, WebP, HEIC y HEIF. Límite predeterminado: 20 MiB por imagen.
+            </span>
+            {uploading && <span role="status" className="col-start-1 row-start-1 inline-flex items-center gap-2 text-sm text-primary-light">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              Cargando imágenes…
+            </span>}
           </p>
           <button
             type="button"

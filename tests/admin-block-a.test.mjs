@@ -44,7 +44,7 @@ const { listingEditAction, listingMutationError, pendingProposalFor } = load("sr
 const { EditorialHttpError } = load("src/lib/editorial-http.ts");
 const consultProjectPage = load("src/app/admin/proyectos/[id]/consultar/page.tsx").default;
 const consultNewsPage = load("src/app/admin/novedades/[id]/consultar/page.tsx").default;
-const { default: MediaGalleryManager, mediaGalleryMetadataChanged } = load("src/components/admin/media/MediaGalleryManager.tsx");
+const { default: MediaGalleryManager, mediaGalleryMetadataChanged, uploadGalleryImages } = load("src/components/admin/media/MediaGalleryManager.tsx");
 const ActionIconButton = load("src/components/admin/ActionIconButton.tsx").default;
 const { formatAdminDateTime } = load("src/lib/admin-date-time.ts");
 const { proposalStatusLabel, validProposalText } = load("src/lib/editorial-review-ui.ts");
@@ -265,4 +265,33 @@ test("submission lock resets after success, rejection and an early validation re
   await assert.rejects(gate(setPending, async () => { throw new Error("server failure"); }), /server failure/);
   assert.equal(await gate(setPending, async () => {}), true);
   assert.deepEqual(pending, [true, false, true, false, true, false]);
+});
+
+test("gallery upload shows pending state, serializes multiple images and rejects a duplicate selection", async () => {
+  const gate = createSubmissionGate();
+  const pending = [];
+  const createdStates = [];
+  const uploaded = [];
+  let releaseFirst;
+  const files = [{ name: "first.jpg" }, { name: "second.jpg" }];
+  const operations = {
+    uploadImage: async (file) => {
+      uploaded.push(file.name);
+      if (file === files[0]) await new Promise((resolve) => { releaseFirst = resolve; });
+      return { id: `asset-${uploaded.length}` };
+    },
+    createItem: async (input) => ({ ...input, id: `item-${input.sortOrder}` }),
+  };
+  const first = gate((value) => pending.push(value), () => uploadGalleryImages(files, [], operations, (items) => createdStates.push(items.map((item) => item.id))));
+  assert.deepEqual(pending, [true]);
+  assert.equal(await gate((value) => pending.push(value), () => uploadGalleryImages(files, [], operations, () => {})), false);
+  releaseFirst();
+  assert.equal(await first, true);
+  assert.deepEqual(uploaded, ["first.jpg", "second.jpg"]);
+  assert.deepEqual(createdStates, [["item-0"], ["item-0", "item-1"]]);
+  assert.deepEqual(pending, [true, false]);
+  await assert.rejects(gate((value) => pending.push(value), () => uploadGalleryImages([files[0]], [], {
+    ...operations, uploadImage: async () => { throw new Error("upload failed"); },
+  }, () => {})), /upload failed/);
+  assert.deepEqual(pending, [true, false, true, false]);
 });
