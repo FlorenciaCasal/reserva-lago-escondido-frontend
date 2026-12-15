@@ -1,8 +1,8 @@
-export default function MaintenancePage() {
+export default function MaintenancePage({ temporary = false }: { temporary?: boolean }) {
   return (
     <main className="min-h-dvh flex flex-col items-center justify-center px-6 text-center bg-white">
       <h1 className="text-3xl sm:text-4xl font-semibold text-primary mb-4">
-        Estamos realizando tareas de mantenimiento
+        {temporary ? "El sitio está temporalmente no disponible" : "Estamos realizando tareas de mantenimiento"}
       </h1>
 
       <p className="text-neutral-600 max-w-md mb-6">

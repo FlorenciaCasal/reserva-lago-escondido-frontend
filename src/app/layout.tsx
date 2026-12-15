@@ -5,6 +5,7 @@ import { ToastProvider } from "@/components/ui/Toast";
 import Footer from "@/components/Footer";
 import { Montserrat } from "next/font/google";
 import MaintenancePage from "@/components/MaintenancePage";
+import BackendAvailabilityGate from "@/components/BackendAvailabilityGate";
 import StructuredData from "@/components/seo/StructuredData";
 import { defaultDescription, getSiteOrigin, organizationJsonLd, siteName, websiteJsonLd } from "@/lib/seo";
 
@@ -48,13 +49,15 @@ export default function RootLayout({
       <body
         className="min-h-dvh flex flex-col antialiased">
         <ToastProvider>
-          <Navbar />
-          <StructuredData data={organizationJsonLd()} />
-          <StructuredData data={websiteJsonLd()} />
-          <div className="flex-1 min-h-0 flex flex-col">
-            {children}
-          </div>
-          <Footer />
+          <BackendAvailabilityGate>
+            <Navbar />
+            <StructuredData data={organizationJsonLd()} />
+            <StructuredData data={websiteJsonLd()} />
+            <div className="flex-1 min-h-0 flex flex-col">
+              {children}
+            </div>
+            <Footer />
+          </BackendAvailabilityGate>
         </ToastProvider>
       </body>
     </html>
