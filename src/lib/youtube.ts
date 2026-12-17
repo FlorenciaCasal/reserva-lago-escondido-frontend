@@ -6,9 +6,10 @@ export function parseYouTubeVideoId(value?: string | null) {
 
   try {
     const url = new URL(raw);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
     const host = url.hostname.toLowerCase();
 
-    if (host === "youtu.be") {
+    if (host === "youtu.be" || host === "www.youtu.be") {
       const id = url.pathname.split("/").filter(Boolean)[0];
       return id && YOUTUBE_ID_PATTERN.test(id) ? id : null;
     }

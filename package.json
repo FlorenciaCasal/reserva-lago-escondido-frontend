@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test:editorial": "node --test tests/admin-block-a.test.mjs tests/editorial-version.test.mjs tests/proposal-pending.test.mjs tests/password-reset.test.mjs tests/backend-availability.test.mjs"
+    "test:editorial": "node --test tests/admin-block-a.test.mjs tests/editorial-version.test.mjs tests/proposal-pending.test.mjs tests/password-reset.test.mjs tests/backend-availability.test.mjs tests/public-media-carousel.test.mjs"
   },
   "dependencies": {
     "@fortawesome/free-brands-svg-icons": "^7.1.0",

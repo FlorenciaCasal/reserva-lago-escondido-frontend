@@ -2,6 +2,7 @@
 
 import React from "react";
 import { ChevronLeft, ChevronRight, Play } from "lucide-react";
+import { getYouTubeEmbedUrl, getYouTubeThumbnailUrl, parseYouTubeVideoId } from "@/lib/youtube";
 import type { MediaGalleryItem } from "@/types/project";
 
 type Props = {
@@ -10,8 +11,14 @@ type Props = {
   compact?: boolean;
 };
 
-function isYoutube(item: MediaGalleryItem) {
-  return item.kind === "VIDEO" && item.sourceType === "EXTERNAL_YOUTUBE" && item.embedUrl;
+export function getYouTubePlayback(item: MediaGalleryItem) {
+  if (item.kind !== "VIDEO") return null;
+  const videoId = parseYouTubeVideoId(item.url);
+  if (!videoId) return null;
+  return {
+    embedUrl: getYouTubeEmbedUrl(videoId),
+    thumbnailUrl: getYouTubeThumbnailUrl(videoId),
+  };
 }
 
 function isPlayableMp4(item: MediaGalleryItem) {
@@ -33,6 +40,7 @@ export default function PublicMediaCarousel({ items, imageAltFallback, compact =
     [sorted],
   );
   const active = sorted[activeIndex];
+  const youtube = active ? getYouTubePlayback(active) : null;
 
   React.useEffect(() => {
     setImageOrientation(null);
@@ -92,10 +100,10 @@ export default function PublicMediaCarousel({ items, imageAltFallback, compact =
                   : "h-full w-full object-contain"
               }
             />
-          ) : isYoutube(active) ? (
+          ) : youtube ? (
             playingId === active.id ? (
               <iframe
-                src={`${active.embedUrl}?rel=0&autoplay=1`}
+                src={`${youtube.embedUrl}?rel=0&autoplay=1`}
                 title={active.caption || imageAltFallback}
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                 allowFullScreen
@@ -108,9 +116,9 @@ export default function PublicMediaCarousel({ items, imageAltFallback, compact =
                 className="group relative h-full w-full bg-neutral-950"
                 aria-label="Reproducir video"
               >
-                {active.thumbnailUrl ? (
+                {youtube.thumbnailUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={active.thumbnailUrl} alt="" className="h-full w-full object-cover opacity-90" />
+                  <img src={youtube.thumbnailUrl} alt="" className="h-full w-full object-cover opacity-90" />
                 ) : (
                   <span className="flex h-full w-full items-center justify-center text-sm text-white/70">Video</span>
                 )}
