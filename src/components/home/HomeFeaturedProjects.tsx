@@ -1,5 +1,6 @@
 import Link from "next/link";
 import HomeMobileCardCarousel from "@/components/home/HomeMobileCardCarousel";
+import DeferredHomeImage from "@/components/home/DeferredHomeImage";
 import { listPublicProjects } from "@/services/projects";
 import type { HomeContent } from "@/types/home";
 
@@ -10,11 +11,9 @@ export default async function HomeFeaturedProjects({ content }: { content: HomeC
       <Link href={`/proyectos/${project.slug}`} className="block">
         <div className="aspect-[4/3] overflow-hidden bg-neutral-100">
           {project.imageUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
+            <DeferredHomeImage
               src={project.imageUrl}
               alt={project.title}
-              loading="lazy"
               className="h-full w-full object-cover transition duration-300 [@media(hover:hover)]:group-hover:scale-[1.03]"
             />
           ) : (

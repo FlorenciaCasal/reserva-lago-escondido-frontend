@@ -1,5 +1,6 @@
 import Link from "next/link";
 import HomeMobileCardCarousel from "@/components/home/HomeMobileCardCarousel";
+import DeferredHomeImage from "@/components/home/DeferredHomeImage";
 import { listPublicNews, newsDate, newsDisplayDate } from "@/services/news";
 import type { HomeContent } from "@/types/home";
 
@@ -32,11 +33,9 @@ export default async function HomeNewsPreview({ content }: { content: HomeConten
       >
         <div className="relative aspect-[16/10] overflow-hidden bg-neutral-200">
           {item.imageUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
+            <DeferredHomeImage
               src={item.imageUrl}
               alt={item.title}
-              loading="lazy"
               className="h-full w-full object-contain transition duration-300 [@media(hover:hover)]:group-hover:scale-[1.03]"
             />
           ) : null}
@@ -85,11 +84,9 @@ export default async function HomeNewsPreview({ content }: { content: HomeConten
           <article className="transition-[transform,box-shadow] duration-300 ease-out [@media(hover:hover)]:hover:-translate-y-1 [@media(hover:hover)]:hover:shadow-[0_18px_35px_-30px_rgba(15,23,42,0.35)]">
             <div className="relative aspect-[16/10] overflow-hidden bg-neutral-200">
               {featuredNews.imageUrl && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
+                <DeferredHomeImage
                   src={featuredNews.imageUrl}
                   alt={featuredNews.title}
-                  loading="lazy"
                   className="h-full w-full object-cover transition duration-300 [@media(hover:hover)]:group-hover:scale-[1.03]"
                 />
               )}
@@ -121,11 +118,9 @@ export default async function HomeNewsPreview({ content }: { content: HomeConten
                 >
                   <div className="relative h-40 overflow-hidden bg-neutral-200 sm:h-full sm:min-h-32">
                     {item.imageUrl && (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
+                      <DeferredHomeImage
                         src={item.imageUrl}
                         alt={item.title}
-                        loading="lazy"
                         className="h-full w-full object-contain transition duration-300 [@media(hover:hover)]:group-hover:scale-[1.03]"
                       />
                     )}

@@ -41,6 +41,7 @@ function load(relative) {
 const availability = load("src/lib/backend-availability.ts");
 const availabilityRoute = load("src/app/api/backend-availability/route.ts");
 const hero = load("src/components/home/HomeHero.tsx");
+const DeferredHomeImage = load("src/components/home/DeferredHomeImage.tsx").default;
 const home = load("src/services/home.ts");
 const homeForm = load("src/components/admin/home/HomeContentForm.tsx");
 const MaintenancePage = load("src/components/MaintenancePage.tsx").default;
@@ -153,7 +154,7 @@ test("el Hero incorpora en el HTML inicial solo el marcador de su propia fotogra
   assert.equal(hero.heroPlaceholderForImage(original, original, null), null);
 });
 
-test("las imágenes posteriores al Hero se difieren sin alterar sus contenedores", () => {
+test("las imágenes del Home esperan a estar próximas sin perder el respaldo sin JavaScript", () => {
   const components = [
     ["HomeVisitsCTA", 1],
     ["HomeFeaturedProjects", 1],
@@ -161,13 +162,40 @@ test("las imágenes posteriores al Hero se difieren sin alterar sus contenedores
   ];
   for (const [name, count] of components) {
     const source = fs.readFileSync(`src/components/home/${name}.tsx`, "utf8");
-    const images = [...source.matchAll(/<img\b[\s\S]*?\/>/g)];
+    const images = [...source.matchAll(/<DeferredHomeImage\b[\s\S]*?\/>/g)];
     assert.equal(images.length, count, name);
-    for (const [image] of images) assert.match(image, /loading="lazy"/, name);
+    assert.doesNotMatch(source, /<img\b/, name);
   }
+  const markup = renderToStaticMarkup(React.createElement(DeferredHomeImage, {
+    src: "/api/media/public-image", alt: "Imagen pública", className: "h-full w-full",
+  }));
+  assert.match(markup, /<noscript><img[^>]+src="\/api\/media\/public-image"/);
+  assert.match(markup, /alt="Imagen pública"/);
+  assert.doesNotMatch(markup.split("<noscript>")[0], /src="\/api\/media\/public-image"/);
+  const deferredSource = fs.readFileSync("src/components/home/DeferredHomeImage.tsx", "utf8");
+  assert.match(deferredSource, /rootMargin: "400px"/);
+  assert.match(deferredSource, /typeof IntersectionObserver === "undefined"/);
+  assert.match(deferredSource, /image\.decode\(\)\.then\(reveal\)\.catch\(reveal\)/);
+  assert.match(fs.readFileSync("src/components/home/HomeVisitsCTA.tsx", "utf8"), /revealWhenDecoded/);
+  assert.doesNotMatch(fs.readFileSync("src/components/home/HomeFeaturedProjects.tsx", "utf8"), /revealWhenDecoded/);
+  assert.doesNotMatch(fs.readFileSync("src/components/home/HomeNewsPreview.tsx", "utf8"), /revealWhenDecoded/);
+  const pageSource = fs.readFileSync("src/app/page.tsx", "utf8");
+  assert.doesNotMatch(pageSource, /RevealOnView/);
+  assert.equal([...pageSource.matchAll(/<Suspense fallback=\{null\}>/g)].length, 2);
+  assert.match(pageSource, /<Suspense fallback=\{null\}>\s*<HomeFeaturedProjects content=\{content\} \/>\s*<\/Suspense>/);
+  assert.match(pageSource, /<Suspense fallback=\{null\}>\s*<HomeNewsPreview content=\{content\} \/>\s*<\/Suspense>/);
   const source = fs.readFileSync("src/components/home/HomeHero.tsx", "utf8");
   assert.match(source, /priority\s+fetchPriority="high"/);
   assert.doesNotMatch(source, /loading="lazy"/);
+});
+
+test("el favicon conserva su transparencia con dimensiones y peso adecuados", () => {
+  const icon = fs.readFileSync("src/app/icon.png");
+  assert.equal(icon.subarray(1, 4).toString(), "PNG");
+  assert.equal(icon.readUInt32BE(16), 128);
+  assert.equal(icon.readUInt32BE(20), 128);
+  assert.equal(icon[25], 6); // PNG RGBA
+  assert.ok(icon.length < 20_000);
 });
 
 test("Admin Home solo permite guardar cambios editables y prepara un marcador sin cambiar la fotografia", async () => {
