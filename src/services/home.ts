@@ -64,10 +64,15 @@ async function parseJson<T>(res: Response): Promise<T> {
 }
 
 function normalizeContent(data: Partial<HomeContent> | null): HomeContent {
+  const heroImageUrl = data?.heroImageUrl?.trim() || fallbackHomeContent.heroImageUrl;
+  const placeholder = data?.heroImagePlaceholder;
   return {
     heroTitle: data?.heroTitle?.trim() || fallbackHomeContent.heroTitle,
     heroSubtitle: data?.heroSubtitle?.trim() || fallbackHomeContent.heroSubtitle,
-    heroImageUrl: data?.heroImageUrl?.trim() || fallbackHomeContent.heroImageUrl,
+    heroImageUrl,
+    heroImagePlaceholder: placeholder?.imageUrl === heroImageUrl
+      && placeholder.dataUrl?.startsWith("data:image/webp;base64,")
+      ? placeholder : null,
     introText: data?.introText?.trim() || fallbackHomeContent.introText,
     actionTitle: data?.actionTitle?.trim() || fallbackHomeContent.actionTitle,
     conservar: normalizePillar(data?.conservar, fallbackHomeContent.conservar),
@@ -124,6 +129,11 @@ export async function updateAdminHomeContent(input: HomeContentInput): Promise<H
     body: JSON.stringify(input),
   });
 
+  return normalizeContent(await parseJson<HomeContent>(res));
+}
+
+export async function generateAdminHeroPlaceholder(): Promise<HomeContent> {
+  const res = await fetch("/api/admin/home/hero-placeholder", { method: "POST" });
   return normalizeContent(await parseJson<HomeContent>(res));
 }
 

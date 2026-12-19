@@ -1,8 +1,8 @@
 "use client";
 
 import React from "react";
-import { getAdminHomeContent, updateAdminHomeContent, uploadHomeImage } from "@/services/home";
-import type { HomeContent, HomePillarContent } from "@/types/home";
+import { generateAdminHeroPlaceholder, getAdminHomeContent, updateAdminHomeContent, uploadHomeImage } from "@/services/home";
+import type { HomeContent, HomeContentInput, HomePillarContent } from "@/types/home";
 
 const emptyPillar: HomePillarContent = {
   title: "",
@@ -38,8 +38,10 @@ type ImageField = "heroImageUrl" | "visitsImageUrl";
 
 export default function HomeContentForm() {
   const [form, setForm] = React.useState<HomeContent>(emptyContent);
+  const [savedContent, setSavedContent] = React.useState<HomeContent | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
+  const [generatingPlaceholder, setGeneratingPlaceholder] = React.useState(false);
   const [uploading, setUploading] = React.useState<ImageField | null>(null);
   const [message, setMessage] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -47,7 +49,10 @@ export default function HomeContentForm() {
 
   React.useEffect(() => {
     getAdminHomeContent()
-      .then((content) => setForm(content))
+      .then((content) => {
+        setForm(content);
+        setSavedContent(content);
+      })
       .catch(() => setError("No se pudo cargar el contenido del Home."))
       .finally(() => setLoading(false));
   }, []);
@@ -59,6 +64,8 @@ export default function HomeContentForm() {
   }, [message]);
 
   const canSave =
+    savedContent !== null &&
+    hasPendingHomeChanges(form, savedContent) &&
     Boolean(form.heroTitle.trim()) &&
     Boolean(form.heroSubtitle.trim()) &&
     Boolean(form.heroImageUrl.trim()) &&
@@ -77,7 +84,16 @@ export default function HomeContentForm() {
     Boolean(form.visitsCtaLabel.trim()) &&
     Boolean(form.visitsImageUrl.trim()) &&
     !saving &&
+    !generatingPlaceholder &&
     !uploading;
+
+  const canGeneratePlaceholder = Boolean(
+    savedContent &&
+    !savedContent.heroImagePlaceholder &&
+    /^\/api\/media\/[0-9a-f-]{36}$/i.test(savedContent.heroImageUrl) &&
+    savedContent.heroImageUrl === form.heroImageUrl &&
+    !saving && !uploading && !generatingPlaceholder,
+  );
 
   function updateField<K extends keyof HomeContent>(key: K, value: HomeContent[K]) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -140,31 +156,34 @@ export default function HomeContentForm() {
     setMessage(null);
 
     try {
-      const saved = await updateAdminHomeContent({
-        heroTitle: form.heroTitle.trim(),
-        heroSubtitle: form.heroSubtitle.trim(),
-        heroImageUrl: form.heroImageUrl.trim(),
-        introText: form.introText.trim(),
-        actionTitle: form.actionTitle.trim(),
-        conservar: trimPillar(form.conservar),
-        habitar: trimPillar(form.habitar),
-        producir: trimPillar(form.producir),
-        projectsTitle: form.projectsTitle.trim(),
-        projectsCtaLabel: form.projectsCtaLabel.trim(),
-        newsTitle: form.newsTitle.trim(),
-        newsCtaLabel: form.newsCtaLabel.trim(),
-        visitsEyebrow: form.visitsEyebrow.trim(),
-        visitsTitle: form.visitsTitle.trim(),
-        visitsText: form.visitsText.trim(),
-        visitsCtaLabel: form.visitsCtaLabel.trim(),
-        visitsImageUrl: form.visitsImageUrl.trim(),
-      });
-      setForm(saved);
+      const submitted = editableHomeContent(form);
+      const saved = await updateAdminHomeContent(submitted);
+      setSavedContent(saved);
+      setForm((current) => hasPendingHomeChanges(current, submitted) ? current : saved);
       setMessage("Contenido del Home guardado correctamente.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo guardar el contenido.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleGeneratePlaceholder() {
+    if (!canGeneratePlaceholder) return;
+    setGeneratingPlaceholder(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const saved = await generateAdminHeroPlaceholder();
+      setSavedContent(saved);
+      setForm((current) => current.heroImageUrl === saved.heroImageUrl
+        ? { ...current, heroImagePlaceholder: saved.heroImagePlaceholder }
+        : current);
+      setMessage("Vista previa liviana de la imagen actual preparada correctamente.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo preparar la vista previa de la imagen.");
+    } finally {
+      setGeneratingPlaceholder(false);
     }
   }
 
@@ -215,6 +234,12 @@ export default function HomeContentForm() {
           error={imageErrors.heroImageUrl}
           onChange={(file) => void handleImageUpload("heroImageUrl", file)}
         />
+        {canGeneratePlaceholder && (
+          <button type="button" onClick={() => void handleGeneratePlaceholder()}
+            className="rounded-lg border border-neutral-700 px-3 py-2 text-sm font-medium text-neutral-200 transition hover:border-primary hover:text-white">
+            Preparar vista previa liviana de la imagen actual
+          </button>
+        )}
         <p className="text-xs leading-5 text-neutral-400">
           Seleccioná una imagen horizontal, preferentemente panorámica. El encuadre puede variar según el tamaño de la pantalla.
         </p>
@@ -446,4 +471,30 @@ function trimPillar(pillar: HomePillarContent): HomePillarContent {
     text: pillar.text.trim(),
     ctaLabel: pillar.ctaLabel.trim(),
   };
+}
+
+export function editableHomeContent(content: HomeContent): HomeContentInput {
+  return {
+    heroTitle: content.heroTitle.trim(),
+    heroSubtitle: content.heroSubtitle.trim(),
+    heroImageUrl: content.heroImageUrl.trim(),
+    introText: content.introText.trim(),
+    actionTitle: content.actionTitle.trim(),
+    conservar: trimPillar(content.conservar),
+    habitar: trimPillar(content.habitar),
+    producir: trimPillar(content.producir),
+    projectsTitle: content.projectsTitle.trim(),
+    projectsCtaLabel: content.projectsCtaLabel.trim(),
+    newsTitle: content.newsTitle.trim(),
+    newsCtaLabel: content.newsCtaLabel.trim(),
+    visitsEyebrow: content.visitsEyebrow.trim(),
+    visitsTitle: content.visitsTitle.trim(),
+    visitsText: content.visitsText.trim(),
+    visitsCtaLabel: content.visitsCtaLabel.trim(),
+    visitsImageUrl: content.visitsImageUrl.trim(),
+  };
+}
+
+export function hasPendingHomeChanges(current: HomeContent, saved: HomeContentInput): boolean {
+  return JSON.stringify(editableHomeContent(current)) !== JSON.stringify(editableHomeContent(saved));
 }

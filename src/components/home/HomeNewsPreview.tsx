@@ -36,6 +36,7 @@ export default async function HomeNewsPreview({ content }: { content: HomeConten
             <img
               src={item.imageUrl}
               alt={item.title}
+              loading="lazy"
               className="h-full w-full object-contain transition duration-300 [@media(hover:hover)]:group-hover:scale-[1.03]"
             />
           ) : null}
@@ -88,6 +89,7 @@ export default async function HomeNewsPreview({ content }: { content: HomeConten
                 <img
                   src={featuredNews.imageUrl}
                   alt={featuredNews.title}
+                  loading="lazy"
                   className="h-full w-full object-cover transition duration-300 [@media(hover:hover)]:group-hover:scale-[1.03]"
                 />
               )}
@@ -123,6 +125,7 @@ export default async function HomeNewsPreview({ content }: { content: HomeConten
                       <img
                         src={item.imageUrl}
                         alt={item.title}
+                        loading="lazy"
                         className="h-full w-full object-contain transition duration-300 [@media(hover:hover)]:group-hover:scale-[1.03]"
                       />
                     )}

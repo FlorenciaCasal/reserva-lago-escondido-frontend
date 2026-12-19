@@ -8,6 +8,7 @@ export default function HomeVisitsCTA({ content }: { content: HomeContent }) {
       <img
         src={content.visitsImageUrl}
         alt="Visitantes recorriendo la reserva"
+        loading="lazy"
         className="absolute inset-0 h-full w-full object-cover"
       />
       <div className="absolute inset-0 bg-gradient-to-r from-black/78 via-black/56 to-black/22" />

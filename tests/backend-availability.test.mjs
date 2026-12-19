@@ -23,7 +23,13 @@ function load(relative) {
     : name === "@/services/mediaUpload"
       ? { uploadMediaAsset: async () => null }
     : name === "next/image"
-      ? ({ fill, priority, fetchPriority, unoptimized, ...props }) => React.createElement("img", props)
+      ? ({ fill, priority, fetchPriority, unoptimized, ...props }) => React.createElement("img", {
+        ...props,
+        "data-fill": fill,
+        "data-priority": priority,
+        "data-fetch-priority": fetchPriority,
+        "data-unoptimized": unoptimized,
+      })
       : name.startsWith("@/")
         ? load(`src/${name.slice(2)}${fs.existsSync(path.resolve(`src/${name.slice(2)}.ts`)) ? ".ts" : ".tsx"}`)
         : require(name);
@@ -36,6 +42,7 @@ const availability = load("src/lib/backend-availability.ts");
 const availabilityRoute = load("src/app/api/backend-availability/route.ts");
 const hero = load("src/components/home/HomeHero.tsx");
 const home = load("src/services/home.ts");
+const homeForm = load("src/components/admin/home/HomeContentForm.tsx");
 const MaintenancePage = load("src/components/MaintenancePage.tsx").default;
 
 test("la salud general distingue caídas de errores específicos y confirma antes de ocultar el sitio", async () => {
@@ -110,17 +117,99 @@ test("la ruta de salud comunica indisponibilidad confirmada sin alterar otras AP
 
 test("el Hero conserva la imagen remota y usa la local ante error sin bucle", () => {
   const original = "https://backend.example/media/hero.jpg";
-  assert.equal(hero.heroImageAfterError(original), "/img/home.jpg");
-  assert.equal(hero.heroImageAfterError("/img/home.jpg"), "/img/home.jpg");
+  assert.equal(hero.heroImageSource(original), original);
+  assert.equal(hero.heroImageSource(""), "/img/home-hero-fallback.webp");
+  assert.equal(hero.heroImageSource("/img/home.jpg"), "/img/home-hero-fallback.webp");
+  assert.equal(hero.heroImageAfterError(original), "/img/home-hero-fallback.webp");
+  assert.equal(hero.heroImageAfterError("/img/home-hero-fallback.webp"), "/img/home-hero-fallback.webp");
   assert.ok(fs.existsSync("public/img/home.jpg"));
+  assert.ok(fs.existsSync("public/img/home-hero-fallback.webp"));
   const html = renderToStaticMarkup(React.createElement(hero.default, {
     content: { heroImageUrl: original, heroTitle: "Título", heroSubtitle: "Subtítulo" },
   }));
   assert.match(html, /backend.example\/media\/hero.jpg/);
+  assert.match(html, /data-priority="true"/);
+  assert.match(html, /data-fetch-priority="high"/);
   const fallbackHtml = renderToStaticMarkup(React.createElement(hero.default, {
     content: { heroImageUrl: "", heroTitle: "Título", heroSubtitle: "Subtítulo" },
   }));
-  assert.match(fallbackHtml, /\/img\/home.jpg/);
+  assert.match(fallbackHtml, /\/img\/home-hero-fallback.webp/);
+});
+
+test("el Hero incorpora en el HTML inicial solo el marcador de su propia fotografía", () => {
+  const original = "/api/media/00000000-0000-0000-0000-000000000001";
+  const dataUrl = "data:image/webp;base64,YWJj";
+  const content = { heroImageUrl: original, heroTitle: "Hero", heroSubtitle: "Subtítulo",
+    heroImagePlaceholder: { imageUrl: original, dataUrl } };
+  const html = renderToStaticMarkup(React.createElement(hero.default, { content }));
+  assert.match(html, /data:image\/webp;base64,YWJj/);
+  assert.match(html, /data-priority="true"/);
+  assert.equal((html.match(/<img /g) || []).length, 2);
+  assert.match(html, /opacity-0/);
+  assert.match(html, /transition-opacity/);
+  assert.equal(hero.heroPlaceholderForImage(original, original, content.heroImagePlaceholder), dataUrl);
+  assert.equal(hero.heroPlaceholderForImage(original, "/img/home-hero-fallback.webp", content.heroImagePlaceholder), null);
+  assert.equal(hero.heroPlaceholderForImage("/api/media/other", "/api/media/other", content.heroImagePlaceholder), null);
+  assert.equal(hero.heroPlaceholderForImage(original, original, null), null);
+});
+
+test("las imágenes posteriores al Hero se difieren sin alterar sus contenedores", () => {
+  const components = [
+    ["HomeVisitsCTA", 1],
+    ["HomeFeaturedProjects", 1],
+    ["HomeNewsPreview", 3],
+  ];
+  for (const [name, count] of components) {
+    const source = fs.readFileSync(`src/components/home/${name}.tsx`, "utf8");
+    const images = [...source.matchAll(/<img\b[\s\S]*?\/>/g)];
+    assert.equal(images.length, count, name);
+    for (const [image] of images) assert.match(image, /loading="lazy"/, name);
+  }
+  const source = fs.readFileSync("src/components/home/HomeHero.tsx", "utf8");
+  assert.match(source, /priority\s+fetchPriority="high"/);
+  assert.doesNotMatch(source, /loading="lazy"/);
+});
+
+test("Admin Home solo permite guardar cambios editables y prepara un marcador sin cambiar la fotografia", async () => {
+  const original = "/api/media/00000000-0000-0000-0000-000000000001";
+  const saved = { ...home.fallbackHomeContent, heroImageUrl: original, heroImagePlaceholder: null };
+  assert.equal(homeForm.hasPendingHomeChanges(saved, saved), false);
+  assert.equal(homeForm.hasPendingHomeChanges({ ...saved, heroImagePlaceholder: { imageUrl: original, dataUrl: "data:image/webp;base64,YWJj" } }, saved), false);
+  assert.equal(homeForm.hasPendingHomeChanges({ ...saved, heroTitle: `${saved.heroTitle} actualizado` }, saved), true);
+  assert.equal(homeForm.hasPendingHomeChanges({ ...saved, heroTitle: ` ${saved.heroTitle} ` }, saved), false);
+  assert.equal(homeForm.hasPendingHomeChanges({ ...saved, heroImageUrl: "/api/media/other" }, saved), true);
+  const previousFetch = globalThis.fetch;
+  try {
+    let calls = 0;
+    globalThis.fetch = async (_url, options) => {
+      calls++;
+      assert.equal(options.method, "POST");
+      return Response.json({ ...saved, heroImagePlaceholder: { imageUrl: original, dataUrl: "data:image/webp;base64,YWJj" } });
+    };
+    const prepared = await home.generateAdminHeroPlaceholder();
+    assert.equal(calls, 1);
+    assert.equal(prepared.heroImageUrl, original);
+    assert.equal(prepared.heroImagePlaceholder.imageUrl, original);
+    assert.equal(homeForm.hasPendingHomeChanges(prepared, saved), false);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test("Home conserva el marcador válido y descarta uno obsoleto o ausente", async () => {
+  const previousFetch = globalThis.fetch;
+  const original = "/api/media/00000000-0000-0000-0000-000000000001";
+  const placeholder = { imageUrl: original, dataUrl: "data:image/webp;base64,YWJj" };
+  try {
+    globalThis.fetch = async () => Response.json({ heroImageUrl: original, heroImagePlaceholder: placeholder });
+    assert.deepEqual((await home.getPublicHomeContent()).heroImagePlaceholder, placeholder);
+    globalThis.fetch = async () => Response.json({ heroImageUrl: "/api/media/other", heroImagePlaceholder: placeholder });
+    assert.equal((await home.getPublicHomeContent()).heroImagePlaceholder, null);
+    globalThis.fetch = async () => Response.json({ heroImageUrl: original });
+    assert.equal((await home.getPublicHomeContent()).heroImagePlaceholder, null);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
 });
 
 test("la consulta de Home usa el respaldo si falla o si no hay imagen configurada", async () => {

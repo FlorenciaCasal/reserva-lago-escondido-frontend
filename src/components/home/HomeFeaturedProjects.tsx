@@ -14,6 +14,7 @@ export default async function HomeFeaturedProjects({ content }: { content: HomeC
             <img
               src={project.imageUrl}
               alt={project.title}
+              loading="lazy"
               className="h-full w-full object-cover transition duration-300 [@media(hover:hover)]:group-hover:scale-[1.03]"
             />
           ) : (

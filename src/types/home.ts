@@ -11,6 +11,7 @@ export type HomeContent = {
   heroTitle: string;
   heroSubtitle: string;
   heroImageUrl: string;
+  heroImagePlaceholder?: { imageUrl: string; dataUrl: string } | null;
   introText: string;
   actionTitle: string;
   conservar: HomePillarContent;
