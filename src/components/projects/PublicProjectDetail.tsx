@@ -52,37 +52,33 @@ function formatTimelineDate(value: string) {
   };
 }
 
-function advanceMediaItems(advance: ProjectAdvance): MediaGalleryItem[] {
-  if (advance.gallery && advance.gallery.length > 0) return advance.gallery;
-
-  const legacy: MediaGalleryItem[] = [];
-  if (advance.imageUrl) {
-    legacy.push({
-      id: `${advance.id}-legacy-image`,
+export function advanceMediaItems(advance: ProjectAdvance): MediaGalleryItem[] {
+  const gallery = [...(advance.gallery ?? [])].sort((a, b) => a.sortOrder - b.sortOrder || (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
+  const main: MediaGalleryItem[] = [];
+  const addMain = (kind: "IMAGE" | "VIDEO", url?: string | null, mediaAssetId?: string | null) => {
+    if (!url) return;
+    const youtubeId = kind === "VIDEO" ? parseYouTubeVideoId(url) : null;
+    const alreadyInGallery = gallery.some((item) => item.kind === kind && (
+      (mediaAssetId && item.mediaAssetId === mediaAssetId) ||
+      (youtubeId && parseYouTubeVideoId(item.url) === youtubeId) ||
+      item.url === url
+    ));
+    if (alreadyInGallery) return;
+    main.push({
+      id: `${advance.id}-main-${kind.toLowerCase()}`,
       ownerId: advance.id,
-      kind: "IMAGE",
-      sourceType: "MEDIA_ASSET",
-      mediaAssetId: advance.imageAssetId ?? null,
-      url: advance.imageUrl,
-      caption: null,
-      altText: advance.title,
-      sortOrder: 0,
-    });
-  }
-  if (advance.videoUrl) {
-    legacy.push({
-      id: `${advance.id}-legacy-video`,
-      ownerId: advance.id,
-      kind: "VIDEO",
-      sourceType: "MEDIA_ASSET",
-      mediaAssetId: advance.videoAssetId ?? null,
-      url: advance.videoUrl,
+      kind,
+      sourceType: youtubeId ? "EXTERNAL_YOUTUBE" : "MEDIA_ASSET",
+      mediaAssetId: mediaAssetId ?? null,
+      url,
       caption: null,
       altText: null,
-      sortOrder: 1,
+      sortOrder: main.length,
     });
-  }
-  return legacy;
+  };
+  addMain("IMAGE", advance.imageUrl, advance.imageAssetId);
+  addMain("VIDEO", advance.videoUrl, advance.videoAssetId);
+  return [...main, ...gallery].map((item, index) => ({ ...item, sortOrder: index }));
 }
 
 export default function PublicProjectDetail({
@@ -133,7 +129,16 @@ export default function PublicProjectDetail({
             </div>
 
             <RevealOnView className="overflow-hidden rounded-[18px] shadow-[0_22px_54px_-34px_rgba(15,23,42,0.48)]">
-              {hasProjectVideo && project.videoUrl ? (
+              {project.imageUrl ? (
+                <div className="flex max-h-[70vh] justify-center overflow-hidden bg-neutral-100">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={project.imageUrl}
+                    alt={projectTitle}
+                    className="block h-auto max-h-[70vh] max-w-full object-contain"
+                  />
+                </div>
+              ) : hasProjectVideo && project.videoUrl ? (
                 isUploadedVideo(project.videoUrl, project.videoAssetId) ? (
                   <video
                     src={project.videoUrl}
@@ -157,15 +162,6 @@ export default function PublicProjectDetail({
                     Ver video principal
                   </a>
                 )
-              ) : project.imageUrl ? (
-                <div className="flex max-h-[70vh] justify-center overflow-hidden bg-neutral-100">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={project.imageUrl}
-                    alt={projectTitle}
-                    className="block h-auto max-h-[70vh] max-w-full object-contain"
-                  />
-                </div>
               ) : (
                 <div className="flex aspect-[16/10] w-full items-center justify-center bg-neutral-100 px-8 text-center text-sm font-medium uppercase tracking-wide text-neutral-400">
                   Sin imagen principal
@@ -212,6 +208,7 @@ export default function PublicProjectDetail({
               <div className="absolute left-4 top-0 h-full w-px bg-neutral-200 sm:left-7" />
               {advances.map((advance, index) => {
                 const formattedDate = formatTimelineDate(advance.advanceDate);
+                const media = advanceMediaItems(advance);
                 return (
                   <article key={advance.id} className="relative grid gap-4 sm:grid-cols-[88px_minmax(0,1fr)] sm:gap-6">
                     <div className="relative flex gap-4 sm:block">
@@ -230,11 +227,11 @@ export default function PublicProjectDetail({
                       <p className="mt-3 whitespace-pre-wrap text-base leading-7 text-neutral-700 sm:text-[17px] sm:leading-8">
                         {renderLinkedText(advance.description)}
                       </p>
-                      {advanceMediaItems(advance).length > 0 && (
+                      {media.length > 0 && (
                         <RevealOnView className="mt-5 sm:mt-6">
                           <PublicMediaCarousel
                             compact
-                            items={advanceMediaItems(advance)}
+                            items={media}
                             imageAltFallback={advance.title}
                           />
                         </RevealOnView>

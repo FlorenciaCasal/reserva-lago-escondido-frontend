@@ -17,6 +17,7 @@ import { EditorialProposalAccess } from "@/components/admin/EditorialManagersCon
 import type { ProposalAccess } from "@/lib/editorial-managers";
 import { EditorialManagers } from "@/lib/editorial-managers";
 import EditorialMainMedia from "@/components/admin/media/EditorialMainMedia";
+import MainMediaGuidance from "@/components/admin/media/MainMediaGuidance";
 import ProjectGalleryManager from "@/components/admin/projects/ProjectGalleryManager";
 import ProjectDocumentsManager from "@/components/admin/projects/ProjectDocumentsManager";
 import ProjectAdvancesManager from "@/components/admin/projects/ProjectAdvancesManager";
@@ -228,6 +229,7 @@ function ProposalEditor({ initialProposal, canReview, canWithdraw }: { initialPr
         {pending ? <fieldset disabled={disabled}><EditorialMainMedia imageUrl={proposal.snapshot.imageUrl} videoUrl={proposal.snapshot.videoUrl} onChange={async (kind, value) => { await managers.setMainMedia(kind, value); }} /></fieldset>
           : <section className="space-y-3 rounded-xl border border-neutral-800 bg-neutral-950 p-4">
               <h2 className="text-sm font-semibold uppercase tracking-wide text-primary-light">Medios principales</h2>
+              <MainMediaGuidance imageUrl={proposal.snapshot.imageUrl} videoUrl={proposal.snapshot.videoUrl} />
               {proposal.snapshot.imageUrl && (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={proposal.snapshot.imageUrl} alt="Imagen principal" className="max-h-48 rounded-lg object-contain" />

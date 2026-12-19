@@ -14,6 +14,8 @@ import { Eye, EyeOff, Save, Star } from "lucide-react";
 import ProjectAdvancesManager from "@/components/admin/projects/ProjectAdvancesManager";
 import ProjectDocumentsManager from "@/components/admin/projects/ProjectDocumentsManager";
 import ProjectGalleryManager from "@/components/admin/projects/ProjectGalleryManager";
+import MainMediaGuidance from "@/components/admin/media/MainMediaGuidance";
+import MainMediaRemoveButton from "@/components/admin/media/MainMediaRemoveButton";
 import { getYouTubeThumbnailUrl, parseYouTubeVideoId } from "@/lib/youtube";
 import {
   getAdminProject,
@@ -82,8 +84,8 @@ function projectToForm(data: Project): ProjectForm {
   };
 }
 
-function getMainMediaType(data: { videoUrl?: string | null }): MainMediaType {
-  return getPublicUrl(data.videoUrl) ? "YOUTUBE" : "IMAGE";
+function getMainMediaType(data: { imageUrl?: string | null; videoUrl?: string | null }): MainMediaType {
+  return getPublicUrl(data.imageUrl) ? "IMAGE" : getPublicUrl(data.videoUrl) ? "YOUTUBE" : "IMAGE";
 }
 
 function comparableForm(value: ProjectForm) {
@@ -118,7 +120,6 @@ function ProjectEditor({ projectId, isEditor = false, readOnly = false }: { proj
   const [form, setForm] = React.useState<ProjectForm | null>(null);
   const [cleanForm, setCleanForm] = React.useState<ProjectForm | null>(null);
   const [mainMediaType, setMainMediaType] = React.useState<MainMediaType>("IMAGE");
-  const [cleanMainMediaType, setCleanMainMediaType] = React.useState<MainMediaType>("IMAGE");
   const [error, setError] = React.useState<string | null>(null);
   const [loadStatus, setLoadStatus] = React.useState<number | undefined>();
   const [success, setSuccess] = React.useState<string | null>(null);
@@ -144,7 +145,6 @@ function ProjectEditor({ projectId, isEditor = false, readOnly = false }: { proj
         setCleanForm(nextForm);
         const nextMediaType = getMainMediaType(data);
         setMainMediaType(nextMediaType);
-        setCleanMainMediaType(nextMediaType);
       });
     }).catch((error) => { if (active) { setLoadStatus(error instanceof EditorialHttpError ? error.status : undefined); setError("No se pudo cargar el proyecto."); } })
       .finally(() => { if (active) setLoading(false); });
@@ -165,7 +165,6 @@ function ProjectEditor({ projectId, isEditor = false, readOnly = false }: { proj
         setCleanForm(nextForm);
         const nextMediaType = getMainMediaType(data);
         setMainMediaType(nextMediaType);
-        setCleanMainMediaType(nextMediaType);
       });
       setReloadKey((key) => key + 1);
       setError(null); setSuccess("Datos recargados.");
@@ -190,10 +189,9 @@ function ProjectEditor({ projectId, isEditor = false, readOnly = false }: { proj
   const invalidImageUrl = isInvalidLocalUrl(form.imageUrl);
   const isLegacyMediaVideo = Boolean(form.videoAssetId) || videoUrl.startsWith("/api/media/");
   const hasInvalidMainYoutubeUrl =
-    mainMediaType === "YOUTUBE" && Boolean(videoUrl) && !isLegacyMediaVideo && !youtubeVideoId;
+    Boolean(videoUrl) && !isLegacyMediaVideo && !youtubeVideoId && videoUrl !== getPublicUrl(cleanForm?.videoUrl);
   const isDirty = cleanForm
-    ? JSON.stringify({ mainMediaType, form: comparableForm(form) }) !==
-      JSON.stringify({ mainMediaType: cleanMainMediaType, form: comparableForm(cleanForm) })
+    ? JSON.stringify(comparableForm(form)) !== JSON.stringify(comparableForm(cleanForm))
     : false;
   const canSave =
     form.title.trim() &&
@@ -217,11 +215,10 @@ function ProjectEditor({ projectId, isEditor = false, readOnly = false }: { proj
     setSuccess(null);
 
     try {
-      const changedMediaType = mainMediaType !== cleanMainMediaType;
-      const nextImageId = changedMediaType && mainMediaType !== "IMAGE" ? null : form.imageAssetId ?? null;
-      const nextImageUrl = changedMediaType && mainMediaType !== "IMAGE" ? null : imageUrl;
-      const nextVideoId = changedMediaType && mainMediaType !== "YOUTUBE" ? null : form.videoAssetId ?? null;
-      const nextVideoUrl = changedMediaType && mainMediaType !== "YOUTUBE" ? null : videoUrl;
+      const nextImageId = form.imageAssetId ?? null;
+      const nextImageUrl = imageUrl;
+      const nextVideoId = form.videoAssetId ?? null;
+      const nextVideoUrl = videoUrl;
       const payload: ProjectForm = {
         title: form.title,
         summary: form.summary,
@@ -243,7 +240,6 @@ function ProjectEditor({ projectId, isEditor = false, readOnly = false }: { proj
       setForm(nextForm);
       setCleanForm(nextForm);
       setMainMediaType(nextMediaType);
-      setCleanMainMediaType(nextMediaType);
       setSuccess("Proyecto guardado correctamente.");
     } catch (err) {
       setError(editorialErrorMessage(err, "No se pudo guardar el contenido."));
@@ -441,6 +437,7 @@ function ProjectEditor({ projectId, isEditor = false, readOnly = false }: { proj
             <h2 className="text-sm font-semibold uppercase tracking-wide text-primary-light">
               Multimedia
             </h2>
+            <div className="mt-3"><MainMediaGuidance imageUrl={imageUrl} videoUrl={videoUrl} /></div>
             <div className="mt-4 space-y-4">
 
               <label className={`${consulting ? "hidden" : "block"} space-y-2`}>
@@ -492,9 +489,6 @@ function ProjectEditor({ projectId, isEditor = false, readOnly = false }: { proj
                       {imageUrl ? "Cambiar imagen" : "Seleccionar imagen"}
                     </span>
                     {uploadingImage && <p className="text-xs text-neutral-400">Subiendo imagen...</p>}
-                    {imageUrl && (
-                      <button type="button" disabled={versionState.busy || saving || uploadingImage} onClick={clearMainImage} className="text-left text-xs font-semibold text-neutral-500 hover:text-red-200 disabled:opacity-50">Quitar imagen</button>
-                    )}
                   </label>
 
                   {imageUrl && (
@@ -515,6 +509,10 @@ function ProjectEditor({ projectId, isEditor = false, readOnly = false }: { proj
                 </>
               )}
 
+              {imageUrl && !consulting && (
+                <MainMediaRemoveButton disabled={versionState.busy || saving || uploadingImage} onClick={clearMainImage}>Quitar imagen</MainMediaRemoveButton>
+              )}
+
               {mainMediaType === "YOUTUBE" && (
                 <>
                   <label className={`${consulting ? "hidden" : "block"} space-y-1`}>
@@ -532,7 +530,7 @@ function ProjectEditor({ projectId, isEditor = false, readOnly = false }: { proj
                       }}
                     />
                     <p className="text-xs leading-5 text-neutral-500">
-                      Al guardar, este video quedara como medio principal y la imagen principal anterior dejara de estar activa.
+                      La imagen y el video se conservan por separado. Si hay ambos, se mostrará la imagen en el sitio.
                     </p>
                     {hasInvalidMainYoutubeUrl && (
                       <p className="text-xs leading-5 text-yellow">
@@ -567,7 +565,7 @@ function ProjectEditor({ projectId, isEditor = false, readOnly = false }: { proj
                   )}
 
                   {videoUrl && !consulting && (
-                    <button type="button" disabled={versionState.busy || saving || uploadingImage} onClick={clearMainVideo} className="text-left text-xs font-semibold text-neutral-500 hover:text-red-200 disabled:opacity-50">Quitar video</button>
+                    <MainMediaRemoveButton disabled={versionState.busy || saving || uploadingImage} onClick={clearMainVideo}>Quitar video</MainMediaRemoveButton>
                   )}
                 </>
               )}

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import RevealOnView from "@/components/ui/RevealOnView";
 import type { Project } from "@/types/project";
+import { getYouTubeThumbnailUrl, parseYouTubeVideoId } from "@/lib/youtube";
 
 export default function PublicProjectsListing({ projects }: { projects: Project[] }) {
   return (
@@ -39,6 +40,9 @@ export default function PublicProjectsListing({ projects }: { projects: Project[
                       alt={project.title}
                       className="h-full w-full object-cover transition duration-300 [@media(hover:hover)]:group-hover:scale-[1.03]"
                     />
+                  ) : parseYouTubeVideoId(project.videoUrl) ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={getYouTubeThumbnailUrl(parseYouTubeVideoId(project.videoUrl)!)} alt={`Video principal de ${project.title}`} className="h-full w-full object-cover" />
                   ) : (
                     <div className="flex h-full w-full items-center justify-center px-6 text-center text-xs font-semibold uppercase tracking-wide text-neutral-400">
                       Sin imagen principal

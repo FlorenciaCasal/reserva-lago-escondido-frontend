@@ -6,6 +6,9 @@ import { Loader2, Save, Sparkles, Upload } from "lucide-react";
 import { createNews, generateNewsDraft, uploadNewsImage } from "@/services/news";
 import type { CreateNewsInput, GenerateNewsInput, GeneratedNewsDraft, NewsStatus } from "@/types/news";
 import NewsWebPreview from "@/components/admin/news/NewsWebPreview";
+import MainMediaGuidance from "@/components/admin/media/MainMediaGuidance";
+import MainMediaRemoveButton from "@/components/admin/media/MainMediaRemoveButton";
+import { parseYouTubeVideoId } from "@/lib/youtube";
 import { useToast } from "@/components/ui/Toast";
 import { useConfirmDialog } from "@/components/admin/ConfirmDialog";
 import { canGenerateDraft, generationFingerprint, hasManualDraftChanges } from "@/lib/ai-generation-state";
@@ -77,6 +80,7 @@ export default function NewsAiForm({ isAdmin, isManager = false, isEditor = fals
   const [lastGeneratedKey, setLastGeneratedKey] = React.useState<string | null>(null);
   const [generatedBaseline, setGeneratedBaseline] = React.useState<GeneratedNewsDraft | null>(null);
   const [imageAssetId, setImageAssetId] = React.useState<string | null>(null);
+  const [mainYoutubeUrl, setMainYoutubeUrl] = React.useState("");
   const [status, setStatus] = React.useState<NewsStatus>("DRAFT");
   const [editorialDate, setEditorialDate] = React.useState("");
   const [generating, setGenerating] = React.useState(false);
@@ -103,7 +107,8 @@ export default function NewsAiForm({ isAdmin, isManager = false, isEditor = fals
     Boolean(draft?.summary.trim()) &&
     Boolean(draft?.content.trim()) &&
     Boolean(draft?.slug.trim()) &&
-    !invalidImageUrl;
+    !invalidImageUrl &&
+    (!mainYoutubeUrl.trim() || Boolean(parseYouTubeVideoId(mainYoutubeUrl)));
   const busy = generating || saving || uploadingImage;
   const generationInput = { ...input, imageUrl: getPublicUrl(input.imageUrl) };
   const generationKey = generationFingerprint(generationInput);
@@ -185,7 +190,7 @@ export default function NewsAiForm({ isAdmin, isManager = false, isEditor = fals
         slug: draft.slug,
         imageUrl,
         imageAssetId,
-        videoUrl: null,
+        videoUrl: mainYoutubeUrl.trim() || null,
         videoAssetId: null,
         editorialDate: editorialDate || null,
         status: canPublish ? status : "DRAFT",
@@ -261,6 +266,7 @@ export default function NewsAiForm({ isAdmin, isManager = false, isEditor = fals
           </div>
 
           <aside className="space-y-4">
+            <MainMediaGuidance imageUrl={imageUrl} videoUrl={mainYoutubeUrl} />
             <label hidden={isEditor} className="block space-y-2 rounded-lg border border-dashed border-neutral-700 p-3 text-sm text-neutral-300">
               <span className="inline-flex items-center gap-2 font-semibold text-neutral-100">
                 <Upload className="h-4 w-4" />
@@ -277,10 +283,10 @@ export default function NewsAiForm({ isAdmin, isManager = false, isEditor = fals
                 {imageUrl ? "Cambiar imagen" : "Seleccionar imagen"}
               </span>
               {uploadingImage && <span className="text-xs text-primary-light">Subiendo imagen...</span>}
-              {imageUrl && (
-                <button type="button" disabled={busy} onClick={clearInputImage} className="text-left text-xs font-semibold text-neutral-500 hover:text-red-200 disabled:opacity-50">Quitar imagen</button>
-              )}
             </label>
+            {imageUrl && !isEditor && (
+              <MainMediaRemoveButton disabled={busy} onClick={clearInputImage}>Quitar imagen</MainMediaRemoveButton>
+            )}
 
             {imageUrl && (
               <div className="flex h-40 justify-center overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950">
@@ -288,6 +294,11 @@ export default function NewsAiForm({ isAdmin, isManager = false, isEditor = fals
                 <img src={imageUrl} alt="" className="block h-auto max-h-full max-w-full w-auto object-contain" />
               </div>
             )}
+            <label className="block space-y-1 text-xs text-neutral-400">
+              Video principal de YouTube
+              <input className={inputClass} disabled={busy} value={mainYoutubeUrl} placeholder="https://www.youtube.com/watch?v=..." onChange={(event) => setMainYoutubeUrl(event.target.value)} />
+              {mainYoutubeUrl.trim() && !parseYouTubeVideoId(mainYoutubeUrl) && <span className="text-yellow">Pegá un enlace válido de YouTube.</span>}
+            </label>
           </aside>
         </div>
 
@@ -409,6 +420,7 @@ export default function NewsAiForm({ isAdmin, isManager = false, isEditor = fals
                 content={activeDraft.content}
                 slug={activeDraft.slug}
                 imageUrl={imageUrl}
+                videoUrl={mainYoutubeUrl}
               />
             </div>
 

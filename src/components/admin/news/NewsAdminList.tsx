@@ -10,6 +10,7 @@ import { archiveNews, deleteNewsPermanently, listAdminNews, newsDate, newsDispla
 import { listEditorialProposals, startEditorialProposal } from "@/services/editorialProposals";
 import { listingEditAction, listingMutationError, pendingProposalFor } from "@/lib/editorial-listing";
 import TruncatedTitle from "@/components/admin/TruncatedTitle";
+import AdminContentThumbnail from "@/components/admin/AdminContentThumbnail";
 import ActionIconButton from "@/components/admin/ActionIconButton";
 import { useConfirmDialog } from "@/components/admin/ConfirmDialog";
 import { formatAdminDateTime } from "@/lib/admin-date-time";
@@ -219,12 +220,7 @@ export default function NewsAdminList({ isEditor = false }: { isEditor?: boolean
               return (
                 <article key={item.id} className="relative p-3">
                   <div className="flex min-w-0 gap-3 pr-11">
-                    {item.imageUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={item.imageUrl} alt={item.title} className="h-14 w-14 shrink-0 rounded-md object-cover" />
-                    ) : (
-                      <div className="h-14 w-14 shrink-0 rounded-md bg-neutral-800" />
-                    )}
+                    <AdminContentThumbnail imageUrl={item.imageUrl} videoUrl={item.videoUrl} title={item.title} className="h-14 w-14 shrink-0 rounded-md object-cover" />
                     <div className="min-w-0 flex-1">
                       <Link href={`/admin/novedades/${item.id}/consultar`} className="block min-w-0 text-neutral-100 transition hover:text-primary-light hover:underline focus-visible:underline"><TruncatedTitle className="font-semibold">{item.title}</TruncatedTitle></Link>
                       {locked && <p className="mt-1 text-xs font-medium text-amber-200">Propuesta editorial pendiente</p>}
@@ -309,12 +305,7 @@ export default function NewsAdminList({ isEditor = false }: { isEditor?: boolean
                     <tr key={item.id} className="border-b border-neutral-800 last:border-0">
                       <td className="px-3 py-3 sm:px-4">
                         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-                          {item.imageUrl ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={item.imageUrl} alt={item.title} className="h-12 w-12 shrink-0 rounded-md object-cover" />
-                          ) : (
-                            <div className="h-12 w-12 shrink-0 rounded-md bg-neutral-800" />
-                          )}
+                          <AdminContentThumbnail imageUrl={item.imageUrl} videoUrl={item.videoUrl} title={item.title} className="h-12 w-12 shrink-0 rounded-md object-cover" />
                           <div className="min-w-0">
                             <Link href={`/admin/novedades/${item.id}/consultar`} className="block min-w-0 text-neutral-100 transition hover:text-primary-light hover:underline focus-visible:underline"><TruncatedTitle className="font-semibold">{item.title}</TruncatedTitle></Link>
                             {locked && <p className="mt-1 text-xs font-medium text-amber-200">Propuesta editorial pendiente</p>}

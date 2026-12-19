@@ -1,9 +1,11 @@
 import Link from "next/link";
 import PublicMediaCarousel from "@/components/media/PublicMediaCarousel";
+import YouTubeEmbedPreview from "@/components/media/YouTubeEmbedPreview";
 import RevealOnView from "@/components/ui/RevealOnView";
 import { newsDate, newsDisplayDate } from "@/services/news";
 import type { MediaGalleryItem } from "@/types/project";
 import type { News } from "@/types/news";
+import { parseYouTubeVideoId } from "@/lib/youtube";
 
 function dateBadge(value?: string | null) {
   const date = newsDate(value);
@@ -27,7 +29,7 @@ function newsMediaItems(news: News): MediaGalleryItem[] {
   if (news.gallery && news.gallery.length > 0) return news.gallery;
 
   const legacy: MediaGalleryItem[] = [];
-  if (news.videoUrl) {
+  if (news.videoUrl && news.imageUrl) {
     legacy.push({
       id: `${news.id}-legacy-video`,
       ownerId: news.id,
@@ -95,10 +97,20 @@ export default function PublicNewsDetail({ news }: { news: News }) {
             </div>
           </header>
 
-          {news.imageUrl && (
+          {news.imageUrl ? (
             <div className="mt-9 flex max-h-[70vh] justify-center overflow-hidden rounded-lg bg-neutral-200 shadow-[0_18px_44px_-34px_rgba(15,23,42,0.45)]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={news.imageUrl} alt={news.title} className="block h-auto max-h-[70vh] max-w-full object-contain" />
+            </div>
+          ) : news.videoUrl && (
+            <div className="mt-9 overflow-hidden rounded-lg bg-black shadow-[0_18px_44px_-34px_rgba(15,23,42,0.45)]">
+              {parseYouTubeVideoId(news.videoUrl) ? (
+                <YouTubeEmbedPreview url={news.videoUrl} title={`Video principal de ${news.title}`} className="aspect-video w-full" />
+              ) : news.videoAssetId || news.videoUrl.startsWith("/api/media/") || news.videoUrl.toLowerCase().endsWith(".mp4") ? (
+                <video src={news.videoUrl} controls preload="metadata" className="aspect-video w-full object-contain" />
+              ) : (
+                <a href={news.videoUrl} target="_blank" rel="noreferrer" className="flex aspect-video items-center justify-center text-white underline">Ver video principal</a>
+              )}
             </div>
           )}
         </RevealOnView>

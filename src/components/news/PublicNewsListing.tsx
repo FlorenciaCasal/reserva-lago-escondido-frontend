@@ -2,6 +2,7 @@ import Link from "next/link";
 import RevealOnView from "@/components/ui/RevealOnView";
 import { newsDate, newsDisplayDate } from "@/services/news";
 import type { News } from "@/types/news";
+import { getYouTubeThumbnailUrl, parseYouTubeVideoId } from "@/lib/youtube";
 
 function fmtDate(value?: string | null) {
   const date = newsDate(value);
@@ -56,6 +57,7 @@ export default function PublicNewsListing({ news }: { news: News[] }) {
             news.map((item, index) => {
               const displayDate = newsDisplayDate(item);
               const badge = dateBadge(displayDate);
+              const videoId = parseYouTubeVideoId(item.videoUrl);
 
               return (
                 <RevealOnView key={item.id} className="h-full" delay={Math.min(index, 3) * 90}>
@@ -69,6 +71,9 @@ export default function PublicNewsListing({ news }: { news: News[] }) {
                           alt={item.title}
                           className="h-full w-full object-contain transition duration-300"
                         />
+                      ) : videoId ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={getYouTubeThumbnailUrl(videoId)} alt={`Video principal de ${item.title}`} className="h-full w-full object-cover" />
                       ) : (
                         <div className="flex h-full w-full items-center justify-center bg-neutral-200 px-6 text-center text-xs font-semibold uppercase tracking-wide text-neutral-500">
                           Sin imagen principal

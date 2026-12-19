@@ -28,6 +28,7 @@ import {
 import { listEditorialProposals, startEditorialProposal } from "@/services/editorialProposals";
 import { listingEditAction, listingMutationError, pendingProposalFor } from "@/lib/editorial-listing";
 import TruncatedTitle from "@/components/admin/TruncatedTitle";
+import AdminContentThumbnail from "@/components/admin/AdminContentThumbnail";
 import ActionIconButton from "@/components/admin/ActionIconButton";
 import { useConfirmDialog } from "@/components/admin/ConfirmDialog";
 import { formatAdminDateTime } from "@/lib/admin-date-time";
@@ -242,16 +243,7 @@ export default function ProjectAdminList({ isEditor = false }: { isEditor?: bool
               return (
                 <article key={project.id} className="relative p-3">
                   <div className="flex min-w-0 gap-3 pr-11">
-                    {project.imageUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={project.imageUrl}
-                        alt={project.title}
-                        className="h-14 w-14 shrink-0 rounded-md object-cover"
-                      />
-                    ) : (
-                      <div className="h-14 w-14 shrink-0 rounded-md bg-neutral-800" />
-                    )}
+                    <AdminContentThumbnail imageUrl={project.imageUrl} videoUrl={project.videoUrl} title={project.title} className="h-14 w-14 shrink-0 rounded-md object-cover" />
                     <div className="min-w-0 flex-1">
                       <Link href={`/admin/proyectos/${project.id}/consultar`} className="block min-w-0 text-neutral-100 transition hover:text-primary-light hover:underline focus-visible:underline"><TruncatedTitle className="font-semibold">{project.title}</TruncatedTitle></Link>
                       {locked && <p className="mt-1 text-xs font-medium text-amber-200">Propuesta editorial pendiente</p>}
@@ -346,16 +338,7 @@ export default function ProjectAdminList({ isEditor = false }: { isEditor?: bool
                     <tr key={project.id} className="border-b border-neutral-800 last:border-0">
                       <td className="px-4 py-3">
                         <div className="flex min-w-0 items-center gap-3">
-                          {project.imageUrl ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={project.imageUrl}
-                              alt={project.title}
-                              className="h-12 w-12 shrink-0 rounded-md object-cover"
-                            />
-                          ) : (
-                            <div className="h-12 w-12 shrink-0 rounded-md bg-neutral-800" />
-                          )}
+                          <AdminContentThumbnail imageUrl={project.imageUrl} videoUrl={project.videoUrl} title={project.title} className="h-12 w-12 shrink-0 rounded-md object-cover" />
                           <div className="min-w-0">
                             <Link href={`/admin/proyectos/${project.id}/consultar`} className="block min-w-0 text-neutral-100 transition hover:text-primary-light hover:underline focus-visible:underline"><TruncatedTitle className="font-semibold">{project.title}</TruncatedTitle></Link>
                             {locked && <p className="mt-1 text-xs font-medium text-amber-200">Propuesta editorial pendiente</p>}

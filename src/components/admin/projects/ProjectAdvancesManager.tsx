@@ -348,7 +348,7 @@ export default function ProjectAdvancesManager({ projectId, readOnly = false }: 
 
             {editingId ? (
               <div className="space-y-4">
-                <EditorialMainMedia imageUrl={form.imageUrl} videoUrl={form.videoUrl} onChange={async (kind, value) => {
+                <EditorialMainMedia imageUrl={form.imageUrl} videoUrl={form.videoUrl} preserveAdvanceVideo onChange={async (kind, value) => {
                   const advance = advances.find((a) => a.id === editingId);
                   if (!advance) throw new Error("No se encontró el avance.");
                   const result = await persistence.setMainMedia(kind, value, advance);

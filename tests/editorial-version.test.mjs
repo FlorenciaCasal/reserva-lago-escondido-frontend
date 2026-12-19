@@ -546,14 +546,20 @@ test("proposal main image and YouTube mutate only the proposal and retain its re
     if (url.includes("editorial-media")) return Response.json({ id: "private-image", url: "/api/media/private-image" }, { status: 201 });
     assert.equal(url, "/api/admin/editorial-proposals/proposal-a/media");
     const input = JSON.parse(init.body); requests.push(input); const next = structuredClone(get()); next.proposalVersion++;
-    if (input.referenceKey === "project.image") next.snapshot.imageUrl = "/api/media/private-image";
+    if (input.referenceKey === "project.image" && input.operation === "REMOVE") { delete next.snapshot.imageUrl; delete next.snapshot.imageAssetId; }
+    else if (input.referenceKey === "project.image") next.snapshot.imageUrl = "/api/media/private-image";
     if (input.referenceKey === "project.video") next.snapshot.videoUrl = input.sourceUrl;
     return Response.json(next);
   });
   await managers.setMainMedia("image", new File(["image"], "image.png"));
   await managers.setMainMedia("video", "https://youtu.be/dQw4w9WgXcQ");
-  assert.deepEqual(requests.map((input) => input.expectedVersion), [0, 1]);
-  assert.equal(get().snapshot.imageUrl, "/api/media/private-image"); assert.equal(coordinator.getSnapshot().version, 2);
+  assert.equal(get().snapshot.imageUrl, "/api/media/private-image");
+  await managers.setMainMedia("image", null);
+  assert.deepEqual(requests.map((input) => input.expectedVersion), [0, 1, 2]);
+  assert.deepEqual(requests[2], { operation: "REMOVE", referenceKey: "project.image", expectedVersion: 2 });
+  assert.equal(get().snapshot.imageUrl, undefined);
+  assert.equal(get().snapshot.videoUrl, "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+  assert.equal(coordinator.getSnapshot().version, 3);
 });
 
 test("own draft image upload and association use contextual endpoints and distinct confirmations", async (t) => {

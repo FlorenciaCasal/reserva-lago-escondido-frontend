@@ -4,6 +4,9 @@ import React from "react";
 import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, Loader2, Plus, Save, Sparkles, Trash2, Upload } from "lucide-react";
 import CreatedProjectGallery, { CreatedProjectDocuments, createdProjectContext, type CreatedProjectContext } from "./CreatedProjectGallery";
+import MainMediaGuidance from "@/components/admin/media/MainMediaGuidance";
+import MainMediaRemoveButton from "@/components/admin/media/MainMediaRemoveButton";
+import YouTubeEmbedPreview from "@/components/media/YouTubeEmbedPreview";
 import { useConfirmDialog } from "@/components/admin/ConfirmDialog";
 import { ProposalPendingChangesProvider } from "@/components/admin/ProposalPendingChanges";
 import { useScrollToOpenedForm } from "@/components/admin/useScrollToOpenedForm";
@@ -248,8 +251,7 @@ export default function ProjectAiForm({ isAdmin, isManager = false, isEditor = f
   const canRequestGeneration = canGenerateDraft(canGenerate, busy, generationKey, lastGeneratedKey);
   const draftImageUrl = getPublicImageUrl(activeDraft.imageUrl);
   const mainYoutubeVideoId = parseYouTubeVideoId(mainYoutubeUrl);
-  const hasInvalidMainYoutubeUrl =
-    mainMediaType === "YOUTUBE" && Boolean(mainYoutubeUrl.trim()) && !mainYoutubeVideoId;
+  const hasInvalidMainYoutubeUrl = Boolean(mainYoutubeUrl.trim()) && !mainYoutubeVideoId;
   const documentFileUrl = getProjectDocumentUrl(documentForm.fileUrl);
   const hasInvalidDocumentFileUrl = Boolean(documentForm.fileUrl?.trim()) && !documentFileUrl;
   const hasInvalidSavedProjectDocument = projectDocuments.some(
@@ -389,9 +391,9 @@ export default function ProjectAiForm({ isAdmin, isManager = false, isEditor = f
     try {
       const saved = await createProject({
         ...draft,
-        imageUrl: mainMediaType === "IMAGE" ? getPublicImageUrl(draft.imageUrl) : null,
-        imageAssetId: mainMediaType === "IMAGE" ? inputImageAssetId : null,
-        videoUrl: mainMediaType === "YOUTUBE" ? mainYoutubeUrl.trim() || null : null,
+        imageUrl: getPublicImageUrl(draft.imageUrl) || null,
+        imageAssetId: inputImageAssetId,
+        videoUrl: mainYoutubeUrl.trim() || null,
         videoAssetId: null,
         status: canPublish ? status : "DRAFT",
       });
@@ -707,6 +709,7 @@ export default function ProjectAiForm({ isAdmin, isManager = false, isEditor = f
             </details>
 
 
+            <MainMediaGuidance imageUrl={inputImageUrl} videoUrl={mainYoutubeUrl} />
             <label className="block space-y-2">
               <span className="text-xs font-medium uppercase tracking-wide text-neutral-400">
                 Medio principal
@@ -756,9 +759,6 @@ export default function ProjectAiForm({ isAdmin, isManager = false, isEditor = f
                     {inputImageUrl ? "Cambiar imagen" : "Seleccionar imagen"}
                   </span>
                   {uploadingMainImage && <p className="text-xs text-neutral-400">Subiendo imagen...</p>}
-                  {inputImageUrl && (
-                    <button type="button" disabled={busy || uploadingMainImage} onClick={clearInputImage} className="text-left text-xs font-semibold text-neutral-500 hover:text-red-200 disabled:opacity-50">Quitar imagen</button>
-                  )}
                 </label>
                 {inputImageUrl && (
                   <figure className="w-40 overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900/70 sm:w-44">
@@ -775,6 +775,10 @@ export default function ProjectAiForm({ isAdmin, isManager = false, isEditor = f
               </>
             )}
 
+            {inputImageUrl && !isEditor && (
+              <MainMediaRemoveButton disabled={busy || uploadingMainImage} onClick={clearInputImage}>Quitar imagen</MainMediaRemoveButton>
+            )}
+
             {mainMediaType === "YOUTUBE" && (
               <>
                 <label className="block space-y-1">
@@ -789,7 +793,7 @@ export default function ProjectAiForm({ isAdmin, isManager = false, isEditor = f
                     onChange={(event) => setMainYoutubeUrl(event.target.value)}
                   />
                   <p className="text-xs leading-5 text-neutral-500">
-                    Al guardar, este video quedara como medio principal y la imagen principal anterior dejara de estar activa.
+                    La imagen y el video se conservan por separado. Si hay ambos, se mostrará la imagen en el sitio.
                   </p>
                   {hasInvalidMainYoutubeUrl && (
                     <p className="text-xs leading-5 text-yellow">
@@ -1230,7 +1234,7 @@ export default function ProjectAiForm({ isAdmin, isManager = false, isEditor = f
             <p className="mb-3 text-xs font-medium uppercase tracking-wide text-primary-light">
               Vista previa web
             </p>
-            {draftImageUrl && (
+            {draftImageUrl ? (
               <div className="mb-5 flex h-48 justify-center overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -1239,7 +1243,9 @@ export default function ProjectAiForm({ isAdmin, isManager = false, isEditor = f
                   className="block h-auto max-h-full max-w-full w-auto object-contain"
                 />
               </div>
-            )}
+            ) : mainYoutubeVideoId ? (
+              <YouTubeEmbedPreview url={mainYoutubeUrl} title={`Video principal de ${activeDraft.title || "proyecto"}`} className="mb-5 aspect-video w-full overflow-hidden rounded-lg" />
+            ) : null}
             <h3 className="text-xl font-semibold leading-tight text-white">
               {activeDraft.title || "Titulo del proyecto"}
             </h3>

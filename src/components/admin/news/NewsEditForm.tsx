@@ -14,7 +14,9 @@ import { Eye, EyeOff, Save, Upload } from "lucide-react";
 import { parseYouTubeVideoId, getYouTubeEmbedUrl } from "@/lib/youtube";
 import NewsGalleryManager from "@/components/admin/news/NewsGalleryManager";
 import NewsSocialManager from "@/components/admin/news/NewsSocialManager";
-import { createNews, getAdminNews, updateNews, uploadNewsImage, uploadNewsVideo } from "@/services/news";
+import MainMediaGuidance from "@/components/admin/media/MainMediaGuidance";
+import MainMediaRemoveButton from "@/components/admin/media/MainMediaRemoveButton";
+import { createNews, getAdminNews, updateNews, uploadNewsImage } from "@/services/news";
 import type { News, NewsStatus, UpdateNewsInput } from "@/types/news";
 
 type NewsForm = Omit<UpdateNewsInput, "expectedRevision">;
@@ -122,7 +124,6 @@ function NewsEditor({ newsId, isAdmin = false, isManager = false, isEditor = fal
   const [loading, setLoading] = React.useState(!isCreate);
   const [saving, setSaving] = React.useState(false);
   const [uploadingImage, setUploadingImage] = React.useState(false);
-  const [uploadingVideo, setUploadingVideo] = React.useState(false);
   const coordinator = useEditingCoordinator({ mode: isEditor ? "own-draft" : "direct", contentType: "NEWS", contentId: newsId ?? news?.id ?? "new" });
   const versionState = useEditorialVersion(coordinator);
   const [reloadKey, setReloadKey] = React.useState(0);
@@ -159,7 +160,7 @@ function NewsEditor({ newsId, isAdmin = false, isManager = false, isEditor = fal
   }, [newsId, coordinator]);
 
   async function reloadExplicitly() {
-    if (versionState.busy || saving || uploadingImage || uploadingVideo) return;
+    if (versionState.busy || saving || uploadingImage) return;
     if (!readOnly && !window.confirm("¿Recargar los datos? Se reemplazarán todos los cambios locales de esta pantalla, incluidos los gestores.")) return;
     if (!newsId && !news) return;
     setSaving(true);
@@ -199,7 +200,8 @@ function NewsEditor({ newsId, isAdmin = false, isManager = false, isEditor = fal
   const videoUrl = getPublicUrl(form.videoUrl);
   const youtubeVideoId = parseYouTubeVideoId(videoUrl);
   const invalidImageUrl = isInvalidLocalUrl(form.imageUrl);
-  const invalidVideoUrl = isInvalidLocalUrl(form.videoUrl);
+  const unchangedHistoricalVideo = videoUrl && videoUrl === getPublicUrl(cleanForm.videoUrl);
+  const invalidVideoUrl = isInvalidLocalUrl(form.videoUrl) || Boolean(videoUrl && !youtubeVideoId && !unchangedHistoricalVideo);
   const isDirty = JSON.stringify(comparableForm(form)) !== JSON.stringify(comparableForm(cleanForm));
   const canSave =
     form.title.trim() &&
@@ -286,28 +288,6 @@ function NewsEditor({ newsId, isAdmin = false, isManager = false, isEditor = fal
     setSuccess("Imagen principal quitada. Guarda la novedad para confirmar el cambio.");
   }
 
-  async function onVideoFileChange(file?: File) {
-    if (!file || isEditor || readOnly || news?.pendingEditorialProposal) return;
-
-    setUploadingVideo(true);
-    setError(null);
-    setSuccess(null);
-
-    try {
-      const uploaded = await coordinator.prepare(() => uploadNewsVideo(file));
-      setForm((current) => ({
-        ...current,
-        videoAssetId: uploaded.id,
-        videoUrl: uploaded.url,
-      }));
-      setSuccess("Video subido. Guarda la novedad para asociarlo definitivamente.");
-    } catch (err) {
-      setError(editorialErrorMessage(err, "No se pudo subir el video."));
-    } finally {
-      setUploadingVideo(false);
-    }
-  }
-
   return (
     <EditorialVersionProvider value={coordinator}>
     <div className="mx-auto max-w-7xl space-y-6 px-2 py-4 sm:px-4">
@@ -356,7 +336,7 @@ function NewsEditor({ newsId, isAdmin = false, isManager = false, isEditor = fal
               <input
                 className={inputClass}
                 value={form.title}
-                disabled={versionState.busy || saving || uploadingImage || uploadingVideo}
+                disabled={versionState.busy || saving || uploadingImage}
                 onChange={(event) => {
                   const title = event.target.value;
                   setForm((current) => ({
@@ -375,7 +355,7 @@ function NewsEditor({ newsId, isAdmin = false, isManager = false, isEditor = fal
               <textarea
                 className={`${inputClass} min-h-24 resize-y`}
                 value={form.summary}
-                disabled={versionState.busy || saving || uploadingImage || uploadingVideo}
+                disabled={versionState.busy || saving || uploadingImage}
                 onChange={(event) => setField("summary", event.target.value)}
               />
             </label>
@@ -387,7 +367,7 @@ function NewsEditor({ newsId, isAdmin = false, isManager = false, isEditor = fal
               <textarea
                 className={`${inputClass} min-h-80 resize-y leading-relaxed`}
                 value={form.content}
-                disabled={versionState.busy || saving || uploadingImage || uploadingVideo}
+                disabled={versionState.busy || saving || uploadingImage}
                 onChange={(event) => setField("content", event.target.value)}
               />
             </label>
@@ -407,7 +387,7 @@ function NewsEditor({ newsId, isAdmin = false, isManager = false, isEditor = fal
                 {isEditor ? <p className="rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100">Borrador</p> : <select
                   className={inputClass}
                   value={currentStatus}
-                  disabled={versionState.busy || saving || uploadingImage || uploadingVideo}
+                  disabled={versionState.busy || saving || uploadingImage}
                   onChange={(event) => setField("status", event.target.value as NewsStatus)}
                 >
                   {statusOptions.map((option) => (
@@ -430,7 +410,7 @@ function NewsEditor({ newsId, isAdmin = false, isManager = false, isEditor = fal
                   type="date"
                   className={inputClass}
                   value={form.editorialDate ?? ""}
-                  disabled={versionState.busy || saving || uploadingImage || uploadingVideo}
+                  disabled={versionState.busy || saving || uploadingImage}
                   onChange={(event) => setField("editorialDate", event.target.value || null)}
                 />
               </label>
@@ -441,6 +421,7 @@ function NewsEditor({ newsId, isAdmin = false, isManager = false, isEditor = fal
             <h2 className="text-sm font-semibold uppercase tracking-wide text-primary-light">
               Multimedia
             </h2>
+            <div className="mt-3"><MainMediaGuidance imageUrl={imageUrl} videoUrl={videoUrl} /></div>
             <div className="mt-4 space-y-5">
               <label className={`${consulting ? "hidden" : "block"} space-y-2`}>
                 <span className="text-xs font-medium uppercase tracking-wide text-neutral-400">
@@ -449,18 +430,18 @@ function NewsEditor({ newsId, isAdmin = false, isManager = false, isEditor = fal
                 <input
                   type="file"
                   accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
-                  disabled={versionState.busy || saving || uploadingImage || uploadingVideo}
+                  disabled={versionState.busy || saving || uploadingImage}
                   className="sr-only"
                   onChange={(event) => onMainImageFileChange(event.target.files?.[0])}
                 />
-                <span className="inline-flex w-full cursor-pointer items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 px-4 py-2.5 text-sm font-semibold text-neutral-100 transition hover:bg-neutral-800 aria-disabled:pointer-events-none aria-disabled:opacity-60" aria-disabled={versionState.busy || saving || uploadingImage || uploadingVideo}>
+                <span className="inline-flex w-full cursor-pointer items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 px-4 py-2.5 text-sm font-semibold text-neutral-100 transition hover:bg-neutral-800 aria-disabled:pointer-events-none aria-disabled:opacity-60" aria-disabled={versionState.busy || saving || uploadingImage}>
                   {imageUrl ? "Cambiar imagen" : "Seleccionar imagen"}
                 </span>
                 {uploadingImage && <p className="text-xs text-neutral-400">Subiendo imagen...</p>}
-                {imageUrl && (
-                  <button type="button" disabled={versionState.busy || saving || uploadingImage || uploadingVideo} onClick={clearMainImage} className="text-left text-xs font-semibold text-neutral-500 hover:text-red-200 disabled:opacity-50">Quitar imagen</button>
-                )}
               </label>
+              {imageUrl && !consulting && (
+                <MainMediaRemoveButton disabled={versionState.busy || saving || uploadingImage} onClick={clearMainImage}>Quitar imagen</MainMediaRemoveButton>
+              )}
 
               {imageUrl && (
                 <div className="flex h-40 justify-center overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950">
@@ -468,21 +449,6 @@ function NewsEditor({ newsId, isAdmin = false, isManager = false, isEditor = fal
                   <img src={imageUrl} alt={form.title} className="block h-auto max-h-full max-w-full w-auto object-contain" />
                 </div>
               )}
-
-              <label className={`${consulting ? "hidden" : "block"} space-y-1`}>
-                <span className="text-xs font-medium uppercase tracking-wide text-neutral-400">
-                  Video opcional
-                </span>
-                <input
-                  type="file"
-                  accept="video/mp4"
-                  hidden={isEditor}
-                  disabled={versionState.busy || saving || uploadingImage || uploadingVideo}
-                  className="block w-full text-sm text-neutral-300 file:mr-3 file:rounded-lg file:border-0 file:bg-neutral-800 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-neutral-100 hover:file:bg-neutral-700 disabled:opacity-60"
-                  onChange={(event) => onVideoFileChange(event.target.files?.[0])}
-                />
-                {uploadingVideo && <p className="text-xs text-neutral-400">Subiendo video...</p>}
-              </label>
 
               <label className={`${consulting ? "hidden" : "block"} space-y-1 text-xs text-neutral-400`}>Video de YouTube
                 <input className={inputClass} value={form.videoAssetId ? "" : form.videoUrl ?? ""} placeholder="https://www.youtube.com/watch?v=..." onChange={(event) => setForm((current) => ({ ...current, videoUrl: event.target.value, videoAssetId: null }))} />
@@ -503,7 +469,7 @@ function NewsEditor({ newsId, isAdmin = false, isManager = false, isEditor = fal
               <input
                 className={inputClass}
                 value={form.slug}
-                disabled={versionState.busy || saving || uploadingImage || uploadingVideo}
+                disabled={versionState.busy || saving || uploadingImage}
                 onChange={(event) => setField("slug", slugify(event.target.value))}
               />
             </label>
@@ -515,7 +481,7 @@ function NewsEditor({ newsId, isAdmin = false, isManager = false, isEditor = fal
             </p>
             <button
               type="button"
-              disabled={versionState.blocked || versionState.busy || !canSave || !isDirty || saving || uploadingImage || uploadingVideo}
+              disabled={versionState.blocked || versionState.busy || !canSave || !isDirty || saving || uploadingImage}
               onClick={onSave}
               className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-primary/10 transition hover:bg-primary-dark disabled:bg-neutral-700 disabled:text-neutral-400 disabled:shadow-none"
             >
@@ -540,18 +506,18 @@ function NewsEditor({ newsId, isAdmin = false, isManager = false, isEditor = fal
         </div>
       )}
 
-      <fieldset key={reloadKey} disabled={saving || uploadingImage || uploadingVideo || versionState.busy || versionState.blocked} className="contents">
+      <fieldset key={reloadKey} disabled={saving || uploadingImage || versionState.busy || versionState.blocked} className="contents">
       {news && <NewsGalleryManager newsId={news.id} readOnly={consulting} />}
       </fieldset>
 
-      {(uploadingImage || uploadingVideo) && (
+      {(uploadingImage) && (
         <div className="fixed bottom-4 right-4 inline-flex items-center gap-2 rounded-lg border border-neutral-700 bg-neutral-950 px-4 py-3 text-sm text-neutral-200 shadow-xl">
           <Upload className="h-4 w-4 animate-pulse" aria-hidden="true" />
           Subiendo archivo
         </div>
       )}
       </fieldset>
-      {news && <fieldset disabled={!consulting && (saving || uploadingImage || uploadingVideo || versionState.busy || versionState.blocked)} className="contents">
+      {news && <fieldset disabled={!consulting && (saving || uploadingImage || versionState.busy || versionState.blocked)} className="contents">
         <NewsSocialManager key={reloadKey} news={news} readOnly={consulting} />
       </fieldset>}
     </div>
